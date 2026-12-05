@@ -320,8 +320,9 @@ fn main() {
         use windows_sys::Win32::Foundation::{POINT, RECT};
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetCursorPos, GetWindowRect, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOSIZE,
-            SWP_NOZORDER, SW_RESTORE,
+            GetCursorPos, GetSystemMetrics, GetWindowRect, SetWindowPos, ShowWindow,
+            SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+            SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
         };
 
         let app_weak_drag = app_weak.clone();
@@ -339,6 +340,31 @@ fn main() {
                 let _ = writeln!(file, "[{ts}ms] {msg}");
             }
         }
+        // Frameless windows lack the native guard that keeps at least part of
+        // the caption grabbable. Without this clamp a drag past the top edge of
+        // the virtual screen strands the window with no handle to recover it.
+        fn clamp_drag_pos(raw_x: f64, raw_y: f64, w: i32, h: i32) -> (i32, i32) {
+            unsafe {
+                let vx = GetSystemMetrics(SM_XVIRTUALSCREEN) as f64;
+                let vy = GetSystemMetrics(SM_YVIRTUALSCREEN) as f64;
+                let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN) as f64;
+                let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN) as f64;
+                let keep_x = 120.0;
+                let min_x = vx - w as f64 + keep_x;
+                let max_x = vx + vw - keep_x;
+                let x = if min_x > max_x { (min_x + max_x) / 2.0 } else { raw_x.clamp(min_x, max_x) };
+                // Keep the whole 46px title bar inside the virtual screen.
+                let min_y = vy;
+                let max_y = vy + vh - 60.0;
+                let y = if min_y > max_y { min_y } else { raw_y.clamp(min_y, max_y) };
+                if (x - raw_x).abs() > 0.5 || (y - raw_y).abs() > 0.5 {
+                    drag_diag_log(&format!(
+                        "CLAMP_HIT: raw=({raw_x:.0},{raw_y:.0}) clamped=({x:.0},{y:.0})"
+                    ));
+                }
+                (x.round() as i32, y.round() as i32)
+            }
+        }
         {
             let app_weak_tick = app_weak_drag.clone();
             let drag_state_tick = drag_state.clone();
@@ -351,7 +377,10 @@ fn main() {
                     drag_diag_log("TICK_FIRST: drag timer tick fired (timer alive in event loop)");
                 }
                 let Some((hwnd, off_x, off_y, button, from_maximized)) = *drag_state_tick.borrow() else { return };
-                drag_diag_log("TICK_ACTIVE: drag state present, polling button");
+                static DRAG_ACTIVE_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !DRAG_ACTIVE_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    drag_diag_log("TICK_ACTIVE: drag state present, polling button");
+                }
                 let vk = if button == 2 { VK_RBUTTON } else { VK_LBUTTON };
                 let released = (unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000) == 0;
                 if released {
@@ -412,12 +441,18 @@ fn main() {
                     let restored_h = (restored.bottom - restored.top) as f64;
                     let new_off_x = grab_ratio * restored_w;
                     let new_off_y = off_y.min(restored_h);
+                    let (pos_x, pos_y) = clamp_drag_pos(
+                        cursor.x as f64 - new_off_x,
+                        cursor.y as f64 - new_off_y,
+                        restored.right - restored.left,
+                        restored.bottom - restored.top,
+                    );
                     unsafe {
                         SetWindowPos(
                             hwnd,
                             core::ptr::null_mut(),
-                            (cursor.x as f64 - new_off_x).round() as i32,
-                            (cursor.y as f64 - new_off_y).round() as i32,
+                            pos_x,
+                            pos_y,
                             0,
                             0,
                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
@@ -426,12 +461,22 @@ fn main() {
                     *drag_state_tick.borrow_mut() = Some((hwnd, new_off_x, new_off_y, button, false));
                     return;
                 }
+                let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                unsafe {
+                    if GetWindowRect(hwnd, &mut rect) == 0 { return; }
+                }
+                let (pos_x, pos_y) = clamp_drag_pos(
+                    cursor.x as f64 - off_x,
+                    cursor.y as f64 - off_y,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                );
                 unsafe {
                     SetWindowPos(
                         hwnd,
                         core::ptr::null_mut(),
-                        (cursor.x as f64 - off_x).round() as i32,
-                        (cursor.y as f64 - off_y).round() as i32,
+                        pos_x,
+                        pos_y,
                         0,
                         0,
                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
@@ -469,7 +514,7 @@ fn main() {
             let maximized = app.window().is_maximized();
             *drag_state.borrow_mut() = Some((hwnd, off_x, off_y, button as u32, maximized));
             drag_diag_log(&format!(
-                "CB_STATE_SET: hwnd={hwnd:p} off=({off_x:.0},{off_y:.0}) button={button} maximized={maximized}"
+                "CB_STATE_SET: x={grab_x:.0} y={grab_y:.0} hwnd={hwnd:p} off=({off_x:.0},{off_y:.0}) button={button} maximized={maximized} (y>=46 => whole-window drag)"
             ));
         });
     }
@@ -478,6 +523,47 @@ fn main() {
         let app = app_weak.upgrade().expect("MainWindow dropped before settings were saved");
         save_all_settings_to_file(&app, original_preset_idx, explicit_cli_preset_used);
     });
+
+    // A bad window position saved by an earlier frameless build (e.g. title
+    // bar off the top of the screen) would otherwise be restored verbatim and
+    // strand the window with nothing grabbable. Pull it back into the virtual
+    // screen before the event loop starts.
+    #[cfg(target_os = "windows")]
+    {
+        use raw_window_handle::HasWindowHandle;
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, GetWindowRect, SetWindowPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+            SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+        };
+        let wh = app.window().window_handle();
+        if let Ok(handle) = wh.window_handle() {
+            if let raw_window_handle::RawWindowHandle::Win32(win) = handle.as_raw() {
+                let hwnd = win.hwnd.get() as *mut core::ffi::c_void;
+                let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                unsafe {
+                    if GetWindowRect(hwnd, &mut rect) != 0 {
+                        let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+                        let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                        let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+                        let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+                        let w = rect.right - rect.left;
+                        let h = rect.bottom - rect.top;
+                        let keep_x = 120;
+                        let min_x = vx - w + keep_x;
+                        let max_x = vx + vw - keep_x;
+                        let min_y = vy;
+                        let max_y = vy + vh - 60;
+                        let x = if min_x > max_x { (min_x + max_x) / 2 } else { rect.left.clamp(min_x, max_x) };
+                        let y = if min_y > max_y { min_y } else { rect.top.clamp(min_y, max_y) };
+                        if x != rect.left || y != rect.top {
+                            SetWindowPos(hwnd, core::ptr::null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     match app.run() {
         Ok(()) => save_on_exit.run(),

@@ -203,6 +203,23 @@ export component MainWindow inherits Window {
     // OS modal loop on press, which starves sibling TouchAreas of the
     // release event and breaks double-click, so it is not used.
     // Content deck: title bar strip on top, everything else below.
+    // Whole-window drag fallback (declared BEFORE the deck so it sits at the
+    // bottom of the z-order): interactive controls declared later win the
+    // hit-test, static/blank regions fall through here. Combined with the
+    // Rust position clamp this removes the "title bar dragged off screen ->
+    // unrecoverable window" trap of a frameless window.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down) {
+                Callabler.window_title_drag(self.mouse-x, self.mouse-y, ev.button == PointerEventButton.right ? 2 : 1);
+            }
+        }
+    }
+
     VerticalBox {
 
     title_bar := Rectangle {
