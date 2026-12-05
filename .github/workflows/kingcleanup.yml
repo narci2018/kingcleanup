@@ -74,6 +74,7 @@ jobs:
           APP=stage/KingCleanUp.app
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp target/${{ matrix.target }}/release/krokiet "$APP/Contents/MacOS/KingCleanUp"
+          chmod +x "$APP/Contents/MacOS/KingCleanUp"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -94,7 +95,13 @@ jobs:
           PLIST
           # codesign ad-hoc so Gatekeeper shows a clean (unsigned) prompt instead of "damaged"
           codesign --force --deep -s - "$APP" || true
-          cd stage && zip -qry ../KingCleanUp-macos.zip KingCleanUp.app && cd ..
+          # Double-clickable first-launch helper: strips com.apple.quarantine,
+          # restores the exec bit and opens the app. Ships next to the bundle.
+          cp packaging/macos/KingCleanUp-Fix-and-Open.command stage/
+          chmod +x stage/KingCleanUp-Fix-and-Open.command
+          cd stage
+          zip -qry ../KingCleanUp-macos.zip KingCleanUp.app KingCleanUp-Fix-and-Open.command
+          cd ..
           mv KingCleanUp-macos.zip "${{ matrix.artifact }}.zip"
 
       - name: Upload build artifact

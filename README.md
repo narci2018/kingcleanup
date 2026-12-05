@@ -62,15 +62,26 @@ attached to every [release](https://github.com/narci2018/kingcleanup/releases).
 | Platform | Artifact |
 |---|---|
 | Windows x64 | `KingCleanUp-windows-x64.zip` → `KingCleanUp.exe` |
-| macOS Apple Silicon | `KingCleanUp-macos-arm64.zip` → `KingCleanUp.app` |
-| macOS Intel | `KingCleanUp-macos-x64.zip` → `KingCleanUp.app` |
+| macOS Apple Silicon | `KingCleanUp-macos-arm64.zip` → `KingCleanUp.app` + `KingCleanUp-Fix-and-Open.command` |
+| macOS Intel | `KingCleanUp-macos-x64.zip` → `KingCleanUp.app` + `KingCleanUp-Fix-and-Open.command` |
 
 ### macOS: first launch
 
 The macOS build is **not signed with an Apple Developer certificate** (only an
 ad-hoc signature), so Gatekeeper will refuse to open it on first launch with
 *"KingCleanUp.app is damaged"* or *"cannot be opened because the developer
-cannot be verified"*. Run this once in Terminal after unzipping:
+cannot be verified"*.
+
+**Option A — double-click (easiest)**
+
+Unzip the download, then **double-click `KingCleanUp-Fix-and-Open.command`**
+in the same folder. macOS opens it in Terminal and it clears the quarantine
+flag, fixes the executable bit and launches the app for you. Run it once.
+
+> If macOS blocks the helper itself the first time, right-click it →
+> **Open** → **Open** again.
+
+**Option B — one Terminal command**
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/KingCleanUp.app
