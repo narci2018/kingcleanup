@@ -7,7 +7,7 @@ import { FontSizes } from "../globals/fonts.slint";
 import { Translations } from "../globals/translations.slint";
 import { MaxTextMeasure } from "../globals/text_size.slint";
 import { HelpIcon } from "../components/help_icon.slint";
-import { IconLayers, IconFolder, IconDisk, IconFile, IconTrash, IconImage, IconPlay, IconCopy, IconArrowRight, IconSearch, IconShield, IconGear, IconClose, IconSliders } from "../components/line_icons.slint";
+import { IconLayers, IconFolder, IconDisk, IconFile, IconTrash, IconImage, IconPlay, IconCopy, IconArrowRight, IconSearch, IconShield, IconGear, IconClose, IconSliders, IconAppBadge } from "../components/line_icons.slint";
 
 // Aurora round icon button (replaces the fluent std Button, which rendered as
 // an oversized blue block and collided with its neighbours). 0 = settings
@@ -212,13 +212,39 @@ export component LeftSidePanel {
         spacing: 2px;
         padding-top: 6px;
         padding-bottom: 6px;
+        // Compact brand head replaces the upstream 80px goat logo + 26px
+        // "TOOLS" eyebrow: at short window heights those 106px squeezed the
+        // tool ListView down to 2-3 rows.
         Rectangle {
             visible: GuiState.active_tab != ActiveTab.About;
-            height: 80px;
-            Image {
-                width: parent.height;
-                source: @image-url("../../icons/krokiet_logo_flag.svg");
-                image-fit: ImageFit.contain;
+            height: 34px;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 4px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 6px;
+                    background: ColorPalette.accent_gradient;
+                    IconAppBadge {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 14px;
+                        height: 14px;
+                        color: #ffffff;
+                    }
+                }
+                Text {
+                    text: "KingCleanUp";
+                    color: ColorPalette.text_primary;
+                    font-size: FontSizes.normal;
+                    font-weight: FontSizes.bold_weight;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1.0;
+                    overflow: elide;
+                }
             }
 
             touch_area := TouchArea {
@@ -231,31 +257,13 @@ export component LeftSidePanel {
             }
 
             HelpIcon {
-                x: parent.width - self.width;
-                y: 0px;
+                x: parent.width - self.width - 2px;
+                y: (parent.height - self.height) / 2;
                 width: 22px;
                 height: 22px;
                 clicked => {
                     root.show_help();
                 }
-            }
-        }
-
-        // Section eyebrow above the tool list (uppercase via to-uppercase on the
-        // existing "Tools" key - no new i18n entry).
-        Rectangle {
-            height: 26px;
-            Text {
-                text: Translations.help_tools_text.to-uppercase();
-                x: 10px;
-                width: parent.width - 20px;
-                height: parent.height;
-                horizontal-alignment: left;
-                vertical-alignment: center;
-                font-size: FontSizes.eyebrow;
-                letter-spacing: 1.4px;
-                font-weight: FontSizes.bold_weight;
-                color: ColorPalette.text_muted;
             }
         }
 

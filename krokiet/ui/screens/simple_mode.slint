@@ -618,11 +618,15 @@ export component SimpleMode inherits Rectangle {
         // Stage 1 - setup: hero + stepper, locations panel, task cards, primary action.
         if !parent_scanning && !parent_results_visible: ScrollView {
             vertical-stretch: 1.0;
-            Rectangle {
+            // Without an explicit content-height the intermediate Rectangle
+            // stretches to the viewport, Flickable sees content == viewport and
+            // never scrolls: the start button is clipped on short/Retina windows.
+            content-height: stage_rect.height;
+            stage_rect := Rectangle {
                 width: min(parent.width, 1080px);
                 x: (parent.width - self.width) / 2;
-                vertical-stretch: 1.0;
-                VerticalLayout {
+                height: stage_content.preferred-height;
+                stage_content := VerticalLayout {
                     // Content-sized: otherwise the viewport's spare height is
                     // distributed into the stretchable Text children and opens
                     // phantom gaps between them (they top-align, so the slack
@@ -796,70 +800,9 @@ export component SimpleMode inherits Rectangle {
                     }
                 }
 
-                // Action row: helper left, fixed-width primary button right (never full width).
-                HorizontalLayout {
-                    vertical-stretch: 0;
-                    spacing: 16px;
-                    alignment: space-between;
-                    cross-axis-alignment: center;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        cross-axis-alignment: center;
-                        horizontal-stretch: 1.0;
-                        IconTrash {
-                            width: 16px;
-                            height: 16px;
-                            color: ColorPalette.text_muted;
-                        }
-                        Text {
-                            text: Translations.simple_trash_helper_text;
-                            color: ColorPalette.text_muted;
-                            font-size: FontSizes.caption;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1.0;
-                        }
-                    }
-                    Rectangle {
-                        width: 196px;
-                        height: 44px;
-                        border-radius: ColorPalette.radius_control;
-                        background: ColorPalette.accent_gradient;
-                        drop-shadow-color: #22D3EE59;
-                        drop-shadow-blur: 24px;
-                        drop-shadow-offset-x: 0px;
-                        drop-shadow-offset-y: 6px;
-                        Rectangle {
-                            x: 0;
-                            y: 0;
-                            width: parent.width;
-                            height: parent.height;
-                            border-radius: ColorPalette.radius_control;
-                            background: #ffffff;
-                            opacity: start_touch.has-hover ? 0.10 : 0.0;
-                            animate opacity { duration: 120ms; easing: ease; }
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: center;
-                            cross-axis-alignment: center;
-                            Text {
-                                text: Translations.simple_start_scan_text;
-                                color: #ffffff;
-                                font-size: 14px;
-                                font-weight: FontSizes.bold_weight;
-                                vertical-alignment: center;
-                            }
-                            IconArrowRight {
-                                width: 16px;
-                                height: 16px;
-                                color: #ffffff;
-                            }
-                        }
-                        start_touch := TouchArea {
-                            clicked => { Callabler.simple_scan_started(); }
-                        }
-                    }
-                }
+                // The primary CTA is NOT here: it lives in a fixed bar below
+                // the ScrollView (see the stage-1 action bar) so it stays
+                // visible at any window height instead of being clipped.
             }
         }
         }
@@ -1148,6 +1091,84 @@ export component SimpleMode inherits Rectangle {
                 }
             }
         }
+        }
+
+        // Fixed stage-1 action bar: primary CTA pinned below the scroll area so
+        // it is visible at ANY window height (the beginner mode must never hide
+        // its main button behind scrolling).
+        if !parent_scanning && !parent_results_visible: Rectangle {
+            height: 68px;
+            background: ColorPalette.bg_canvas;
+            Rectangle {
+                y: 0;
+                width: parent.width;
+                height: 1px;
+                background: ColorPalette.border_subtle;
+            }
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 16px;
+                alignment: space-between;
+                cross-axis-alignment: center;
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    horizontal-stretch: 1.0;
+                    IconTrash {
+                        width: 16px;
+                        height: 16px;
+                        color: ColorPalette.text_muted;
+                    }
+                    Text {
+                        text: Translations.simple_trash_helper_text;
+                        color: ColorPalette.text_muted;
+                        font-size: FontSizes.caption;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                Rectangle {
+                    width: 196px;
+                    height: 44px;
+                    border-radius: ColorPalette.radius_control;
+                    background: ColorPalette.accent_gradient;
+                    drop-shadow-color: #22D3EE59;
+                    drop-shadow-blur: 24px;
+                    drop-shadow-offset-x: 0px;
+                    drop-shadow-offset-y: 6px;
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        border-radius: ColorPalette.radius_control;
+                        background: #ffffff;
+                        opacity: start_touch.has-hover ? 0.10 : 0.0;
+                        animate opacity { duration: 120ms; easing: ease; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: Translations.simple_start_scan_text;
+                            color: #ffffff;
+                            font-size: 14px;
+                            font-weight: FontSizes.bold_weight;
+                            vertical-alignment: center;
+                        }
+                        IconArrowRight {
+                            width: 16px;
+                            height: 16px;
+                            color: #ffffff;
+                        }
+                    }
+                    start_touch := TouchArea {
+                        clicked => { Callabler.simple_scan_started(); }
+                    }
+                }
+            }
         }
 
         StatusStrip { }
