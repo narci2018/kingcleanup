@@ -1,0 +1,111 @@
+name: KingCleanUp Build (Windows + macOS)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  release:
+    types: [published]
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: KingCleanUp-windows-x64
+            bin: krokiet.exe
+          - os: macos-14
+            target: aarch64-apple-darwin
+            artifact: KingCleanUp-macos-arm64
+            bin: krokiet
+          - os: macos-15-large
+            target: x86_64-apple-darwin
+            fat_bin: krokiet
+            artifact: KingCleanUp-macos-x64
+            bin: krokiet
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install Windows target tooling
+        if: runner.os == 'Windows'
+        run: |
+          # krokiet links Windows system libs directly; msvc target needs no extra setup.
+          rustc --version && cargo --version
+
+      - name: Build release (krokiet GUI)
+        run: cargo build --release --bin krokiet --target ${{ matrix.target }}
+
+      - name: Stage artifact (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path stage | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/krokiet.exe stage/KingCleanUp.exe
+          7z a -bd "${{ matrix.artifact }}.zip" ./stage/KingCleanUp.exe
+
+      - name: Stage artifact (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p stage
+          # Build a minimal .app bundle so Finder/Launchpad treat it as a real app
+          APP=stage/KingCleanUp.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp target/${{ matrix.target }}/release/krokiet "$APP/Contents/MacOS/KingCleanUp"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>KingCleanUp</string>
+            <key>CFBundleDisplayName</key><string>KingCleanUp - Data Cleaner</string>
+            <key>CFBundleIdentifier</key><string>com.hengnuo.kingcleanup</string>
+            <key>CFBundleVersion</key><string>1.0</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
+            <key>CFBundleExecutable</key><string>KingCleanUp</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>10.15</string>
+            <key>NSHighResolutionCapable</key><string>true</string>
+            <key>NSPrincipalClass</key><string>NSApplication</string>
+          </dict>
+          </plist>
+          PLIST
+          # codesign ad-hoc so Gatekeeper shows a clean (unsigned) prompt instead of "damaged"
+          codesign --force --deep -s - "$APP" || true
+          cd stage && zip -qry ../KingCleanUp-macos.zip KingCleanUp.app && cd ..
+          mv KingCleanUp-macos.zip "${{ matrix.artifact }}.zip"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}.zip
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.artifact }}.zip

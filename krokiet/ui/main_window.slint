@@ -1,0 +1,899 @@
+import { HorizontalBox, LineEdit, Palette, VerticalBox } from "std-widgets.slint";
+import { FontSizes } from "globals/fonts.slint";
+import { ColorPalette } from "globals/color_palette.slint";
+import { IconAppBadge, IconClose, IconMaximize, IconMinimize, IconMoon, IconRestore, IconSun } from "components/line_icons.slint";
+
+// Frameless-window title bar building blocks (used by the title_bar strip).
+// Declared at top level: Slint does not allow `component` declarations inside
+// layouts.
+
+// Simple/Expert mode switch tab.
+component ModeTab inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    height: 20px;
+    min-width: 64px;
+    background: transparent;
+    border-radius: 8px;
+    Rectangle {
+        visible: root.active;
+        width: parent.width;
+        height: parent.height;
+        border-radius: 8px;
+        background: ColorPalette.accent_gradient;
+    }
+    Text {
+        text: root.label;
+        color: root.active ? #ffffff : ColorPalette.text_secondary;
+        font-size: FontSizes.caption;
+        font-weight: root.active ? FontSizes.bold_weight : FontSizes.bold_light;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Window control button: 46x46 hit target, hover reveals a quiet surface;
+// close turns danger-red like native Windows chrome.
+component WinButton inherits Rectangle {
+    width: 46px;
+    height: 46px;
+    background: transparent;
+    in property <color> glyph_color: ColorPalette.text_secondary;
+    in property <bool> danger;
+    out property <bool> hovered: wb_touch.has-hover;
+    callback clicked();
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: wb_touch.has-hover ? (root.danger ? ColorPalette.status_danger : ColorPalette.bg_surface_hover) : transparent;
+        animate background { duration: 100ms; easing: ease; }
+    }
+    wb_touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Compact title-bar toggle for theme / language. Two visual modes: an icon
+// button (label empty, sun/moon by is_dark) or a short text pill (中/EN).
+// Hover mirrors WinButton so the right side of the strip reads as one family.
+component TitleToggle inherits Rectangle {
+    in property <string> label;
+    in property <bool> is_dark;
+    callback clicked();
+    width: root.label != "" ? (16px + label_text.preferred_width) : 32px;
+    height: 26px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: root.label != "" ? ColorPalette.border_subtle : transparent;
+    background: tt_touch.has-hover ? ColorPalette.bg_surface_hover : transparent;
+    animate background { duration: 100ms; easing: ease; }
+    tt_touch := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+    IconSun {
+        visible: root.label == "" && root.is_dark;
+        x: (parent.width - self.width)/2;
+        y: (parent.height - self.height)/2;
+        width: 16px;
+        height: 16px;
+    }
+    IconMoon {
+        visible: root.label == "" && !root.is_dark;
+        x: (parent.width - self.width)/2;
+        y: (parent.height - self.height)/2;
+        width: 16px;
+        height: 16px;
+    }
+    label_text := Text {
+        visible: root.label != "";
+        text: root.label;
+        font-size: FontSizes.normal;
+        font-weight: FontSizes.bold_weight;
+        color: ColorPalette.text_secondary;
+        x: (parent.width - self.width)/2;
+        y: (parent.height - self.height)/2;
+    }
+}
+import { LeftSidePanel } from "screens/left_side_panel.slint";
+import { MainList } from "screens/main_lists.slint";
+import { SimpleMode } from "screens/simple_mode.slint";
+import { ActiveTab, PopupRequest, ProgressToSend, SingleMainListModel } from "globals/common.slint";
+import { ActionButtons } from "screens/action_buttons.slint";
+import { Progress } from "screens/progress.slint";
+import { Settings } from "globals/settings.slint";
+import { Callabler } from "globals/callabler.slint";
+import { BottomPanel } from "screens/bottom_panel.slint";
+import { GuiState } from "globals/gui_state.slint";
+import { Preview } from "components/preview.slint";
+import { DiskUsageView } from "screens/disk_usage.slint";
+import { DiskUsageState } from "globals/disk_usage_state.slint";
+import { PanelSplitter } from "components/panel_splitter.slint";
+import { PopupNewDirectories } from "popups/popup_new_directories.slint";
+import { PopupDelete } from "popups/popup_delete.slint";
+import { PopupTrash } from "popups/popup_trash.slint";
+import { PopupMoveFolders } from "popups/popup_move_folders.slint";
+import { PopupSelectResults } from "popups/popup_select_results.slint";
+import { PopupCustomSelect } from "popups/popup_custom_select.slint";
+import { PopupRenameBadExtensions } from "popups/popup_rename_bad_extensions.slint";
+import { PopupRenameBadFileNames } from "popups/popup_rename_bad_file_names.slint";
+import { PopupRenameFile } from "popups/popup_rename_file.slint";
+import { PopupError } from "popups/popup_error.slint";
+import { PopupSave } from "popups/popup_save.slint";
+import { PopupSortResults } from "popups/popup_sort.slint";
+import { PopupActionConfirm } from "popups/popup_action_confirm.slint";
+import { PopupCropVideo } from "popups/popup_crop_video.slint";
+import { PopupReencodeVideo } from "popups/popup_optimize.slint";
+import { PopupCleanExif } from "popups/popup_clean_exif.slint";
+import { PopupCleanCache } from "popups/popup_clean_cache.slint";
+import { PopupOtherApps } from "popups/popup_other_apps.slint";
+import { PopupHelp } from "popups/popup_help.slint";
+import { HelpState } from "globals/help_state.slint";
+import { PopupToolSettings } from "popups/popup_tool_settings.slint";
+import { Translations } from "globals/translations.slint";
+import { ImageCompareOverlay } from "screens/image_compare.slint";
+import { ColorPalette } from "globals/color_palette.slint";
+
+export {Settings, Callabler, GuiState, Translations, Palette, DiskUsageState, HelpState}
+
+export component MainWindow inherits Window {
+    default-font-size: FontSizes.normal;
+    background: ColorPalette.bg_canvas;
+
+    callback scan_stopping;
+    callback scan_starting(ActiveTab);
+    callback folder_choose_requested(bool);
+    callback file_choose_requested(bool);
+    callback scan_ended(string);
+    callback reset_selection(ActiveTab);
+    callback initialize_popup_sizes();
+    callback processing_ended(string);
+
+    // Logic:
+    // Opening popup is done via Rust call
+    callback request_setup_action_popup(PopupRequest); // When opening popup we need to setup data in it, Slint -> Rust
+    callback show_action_popup(PopupRequest, string); // After setup, we can show popup - Rust -> Slint - string is choosed folder - to avoid having multiple callbacks, string will be empty for things that do not need it
+    callback show_rename_single_file_popup(int, string); // Single-row rename, Rust -> Slint - (row_idx, current_name) prefilled into the popup
+    callback show_error_popup(string); // Generic error message popup, Rust -> Slint
+
+    title <=> Translations.main_window_title_text;
+
+    // Frameless window with custom Aurora title bar: the native decorations
+    // (title bar + system buttons) are replaced by the TitleBar component below.
+    no-frame: true;
+
+    min-width: 300px;
+    preferred-width: 800px;
+    min-height: 300px;
+    preferred-height: 600px;
+    in-out property <string> text_summary_text: "";
+    in-out property <bool> stop_requested: false;
+    in-out property <bool> scanning: false;
+    in-out property <bool> processing: false;
+    in-out property <ProgressToSend> progress_datas: {
+        current_progress: 15,
+        all_progress: 20,
+        step_name: "Cache",
+    };
+    in-out property <[SingleMainListModel]> duplicate_files_model: [];
+    in-out property <[SingleMainListModel]> empty_folder_model: [];
+    in-out property <[SingleMainListModel]> big_files_model: [];
+    in-out property <[SingleMainListModel]> empty_files_model: [];
+    in-out property <[SingleMainListModel]> temporary_files_model: [];
+    in-out property <[SingleMainListModel]> similar_images_model: [];
+    in-out property <[SingleMainListModel]> similar_videos_model: [];
+    in-out property <[SingleMainListModel]> similar_music_model: [];
+    in-out property <[SingleMainListModel]> invalid_symlinks_model: [];
+    in-out property <[SingleMainListModel]> broken_files_model: [];
+    in-out property <[SingleMainListModel]> bad_extensions_model: [];
+    in-out property <[SingleMainListModel]> bad_names_model: [];
+    in-out property <[SingleMainListModel]> exif_remover_model: [];
+    in-out property <[SingleMainListModel]> video_optimizer_model: [];
+
+    // ── Custom frameless window chrome ─────────────────────────────────────
+    // Sits above everything: brand chip + mode tabs on the left, window
+    // controls on the right. Dragging is done by title_drag TouchArea +
+    // Callabler.window_title_drag: WindowMoveArea grabs the pointer into an
+    // OS modal loop on press, which starves sibling TouchAreas of the
+    // release event and breaks double-click, so it is not used.
+    // Content deck: title bar strip on top, everything else below.
+    VerticalBox {
+
+    title_bar := Rectangle {
+        height: 46px;
+        background: ColorPalette.bg_surface;
+        Rectangle {
+            x: 0;
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: ColorPalette.border_subtle;
+        }
+        // Drag handle + double-click maximize toggle in one element: it is
+        // the topmost layer of the strip, so it receives the full gesture
+        // sequence. Rust side polls the held button via GetAsyncKeyState.
+        // pointer-event(down) instead of `changed pressed`: it fires for both
+        // left AND right button, and carries ev.button for the Rust side.
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            double-clicked => { root.maximized = !root.maximized; }
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down) {
+                    // Logical px within the window; Rust turns this into a
+                    // cursor anchor and polls the held button from here on.
+                    // Button 1 = left, 2 = right (PointerEventButton enum).
+                    Callabler.window_title_drag(self.mouse-x, self.mouse-y, ev.button == PointerEventButton.right ? 2 : 1);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 0px;
+            spacing: 10px;
+            alignment: space-between;
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: center;
+                cross-axis-alignment: center;
+
+                // Brand chip: gradient rounded square with app glyph.
+                Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 8px;
+                    background: ColorPalette.accent_gradient;
+                    IconAppBadge {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        color: #ffffff;
+                    }
+                }
+                Text {
+                    text: "KingCleanUp";
+                    color: ColorPalette.text_primary;
+                    font-size: FontSizes.h3;
+                    font-weight: FontSizes.bold_weight;
+                    vertical-alignment: center;
+                }
+
+                // Simple/Expert mode switch (visible in both modes so the
+                // user can always cross over).
+                Rectangle {
+                    height: 26px;
+                    border-radius: ColorPalette.radius_control;
+                    background: ColorPalette.bg_surface_muted;
+                    border-width: 1px;
+                    border-color: ColorPalette.border_subtle;
+                    HorizontalLayout {
+                        padding-left: 3px;
+                        padding-right: 3px;
+                        spacing: 2px;
+                        ModeTab {
+                            label: Translations.simple_tab_simple_text;
+                            active: Settings.simple_mode;
+                            clicked => { Callabler.simple_mode_toggled(); }
+                        }
+                        ModeTab {
+                            label: Translations.simple_tab_expert_text;
+                            active: !Settings.simple_mode;
+                            clicked => { Callabler.simple_mode_toggled(); }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 0px;
+                alignment: center;
+
+                // Theme + language toggles live left of the window buttons,
+                // separated by a fixed gap from the min/max/close group.
+                Rectangle { width: 8px; }
+                TitleToggle {
+                    label: "";
+                    is_dark: Settings.dark_theme;
+                    clicked => {
+                        Settings.dark_theme = !Settings.dark_theme;
+                        Callabler.theme_changed();
+                    }
+                }
+                Rectangle { width: 4px; }
+                TitleToggle {
+                    // Pill shows the language you would switch TO.
+                    label: Settings.language_index == 0 ? "中" : "EN";
+                    is_dark: Settings.dark_theme;
+                    clicked => {
+                        if (Settings.language_index == 0) {
+                            Settings.language_index = 12;
+                            Settings.language_value = "简体中文 (Simplified Chinese)";
+                        } else {
+                            Settings.language_index = 0;
+                            Settings.language_value = "English";
+                        }
+                        Callabler.changed_language();
+                    }
+                }
+                Rectangle { width: 12px; }
+
+                WinButton {
+                    clicked => { root.minimized = true; }
+                    IconMinimize {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        color: parent.hovered ? ColorPalette.text_primary : parent.glyph_color;
+                    }
+                }
+                WinButton {
+                    clicked => { root.maximized = !root.maximized; }
+                    if root.maximized: IconRestore {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        color: parent.hovered ? ColorPalette.text_primary : parent.glyph_color;
+                    }
+                    if !root.maximized: IconMaximize {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        color: parent.hovered ? ColorPalette.text_primary : parent.glyph_color;
+                    }
+                }
+                WinButton {
+                    danger: true;
+                    clicked => { Callabler.quit_app(); }
+                    IconClose {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        color: parent.hovered ? #ffffff : parent.glyph_color;
+                    }
+                }
+            }
+        }
+    }
+
+    // Content deck sits below the custom title bar strip.
+    VerticalBox {
+        HorizontalBox {
+            vertical-stretch: 1.0;
+            preferred-height: 300px;
+            if !Settings.simple_mode: LeftSidePanel {
+                horizontal-stretch: 0.0;
+                changed_active_tab() => {
+                    GuiState.preview_visible = false;
+                    main_list.changed_active_tab();
+                }
+                show_tool_settings() => {
+                    tool_settings_popup_window.show_popup();
+                }
+                show_help() => {
+                    Callabler.prepare_help();
+                    help_popup_window.show_popup();
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1.0;
+                min_width: 300px;
+                content_area := Rectangle {
+                    vertical-stretch: 1.0;
+                    property <bool> preview_shown: GuiState.preview_visible && GuiState.is_tool_tab_active && !Settings.simple_mode;
+                    property <length> splitter_width: 10px;
+                    property <length> preview_width: self.preview_shown ? max(0px, parent.width * GuiState.preview_width_ratio - splitter_width) : 0px;
+
+                    simple_mode := SimpleMode {
+                        visible: Settings.simple_mode;
+                        parent_scanning: root.scanning;
+                        parent_results_visible: GuiState.simple_scan_finished;
+                        progress_datas <=> root.progress_datas;
+                        main_window_width: root.width;
+                        main_window_height: root.height;
+                        duplicate_files_model <=> root.duplicate_files_model;
+                        empty_folder_model <=> root.empty_folder_model;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+
+                    main_list := MainList {
+                        visible: !Settings.simple_mode;
+                        main_window_width: root.width;
+                        main_window_height: root.height;
+                        x: 0;
+                        width: parent.width - preview_panel.width - (preview_panel.visible ? splitter.width : 0px);
+                        height: parent.height;
+                        horizontal-stretch: 0.5;
+                        working: root.scanning || root.processing;
+                        duplicate_files_model <=> root.duplicate_files_model;
+                        empty_folder_model <=> root.empty_folder_model;
+                        big_files_model <=> root.big_files_model;
+                        empty_files_model <=> root.empty_files_model;
+                        temporary_files_model <=> root.temporary_files_model;
+                        similar_images_model <=> root.similar_images_model;
+                        similar_videos_model <=> root.similar_videos_model;
+                        similar_music_model <=> root.similar_music_model;
+                        invalid_symlinks_model <=> root.invalid_symlinks_model;
+                        broken_files_model <=> root.broken_files_model;
+                        bad_extensions_model <=> root.bad_extensions_model;
+                        bad_names_model <=> root.bad_names_model;
+                        exif_remover_model <=> root.exif_remover_model;
+                        video_optimizer_model <=> root.video_optimizer_model;
+
+                        show_clean_cache_popup() => {
+                            clean_cache_popup_window.show_popup();
+                        }
+
+                        show_other_apps_popup() => {
+                            other_apps_popup_window.show_popup();
+                        }
+                    }
+
+                    DiskUsageView {
+                        visible: GuiState.active_tab == ActiveTab.DiskUsage;
+                        x: 0;
+                        width: main_list.width;
+                        height: parent.height;
+                    }
+
+                    splitter := PanelSplitter {
+                        visible: preview_panel.visible;
+                        x: main_list.width;
+                        width: parent.splitter_width;
+                        height: parent.height;
+                        dragged(cursor_x) => {
+                            GuiState.preview_width_ratio = max(0.15, min(0.85, 1.0 - cursor_x / content_area.width));
+                        }
+                    }
+
+                    preview_panel := Preview {
+                        visible: parent.preview_shown;
+                        x: parent.width - self.width;
+                        width: parent.preview_width;
+                        height: parent.height;
+                        source: GuiState.preview_image;
+                        image-fit: ImageFit.contain;
+                    }
+                }
+
+                // Expert-mode progress widget; simple mode has its own
+                // centered scanning card (stage 2), so hide the raw bar there.
+                if (root.scanning || root.processing) && !Settings.simple_mode: Progress {
+                    horizontal-stretch: 0.0;
+                    progress_datas <=> root.progress_datas;
+                }
+            }
+        }
+
+        if !Settings.simple_mode: VerticalLayout {
+            spacing: 2px;
+        action_buttons := ActionButtons {
+            duplicate_files_model <=> root.duplicate_files_model;
+            empty_folder_model <=> root.empty_folder_model;
+            big_files_model <=> root.big_files_model;
+            empty_files_model <=> root.empty_files_model;
+            temporary_files_model <=> root.temporary_files_model;
+            similar_images_model <=> root.similar_images_model;
+            similar_videos_model <=> root.similar_videos_model;
+            similar_music_model <=> root.similar_music_model;
+            invalid_symlinks_model <=> root.invalid_symlinks_model;
+            broken_files_model <=> root.broken_files_model;
+            bad_extensions_model <=> root.bad_extensions_model;
+            bad_names_model <=> root.bad_names_model;
+            exif_remover_model <=> root.exif_remover_model;
+            video_optimizer_model <=> root.video_optimizer_model;
+
+            vertical-stretch: 0.0;
+            scanning <=> root.scanning;
+            processing <=> root.processing;
+            stop_requested <=> root.stop_requested;
+            scan_stopping => {
+                text_summary_text = Translations.stopping_scan_text;
+                root.scan_stopping();
+            }
+            scan_starting(item) => {
+                text_summary_text = Translations.searching_text;
+                root.scan_starting(item);
+                main_list.scan_started(); // Need to clear sorting state
+            }
+            show_select_popup(x_offset, y_offset) => {
+                select_popup_window.x_offset = x_offset;
+                select_popup_window.y_offset = y_offset;
+                select_popup_window.show_popup();
+            }
+            show_action_popup(popup_request) => {
+                request_setup_action_popup(popup_request);
+            }
+            show_sort_popup(x_offset, y_offset) => {
+                sort_popup_window.x_offset = x_offset;
+                sort_popup_window.y_offset = y_offset;
+                sort_popup_window.show_popup();
+            }
+        }
+
+        // Status strip: surface bar carrying the scan-summary line, sharing the
+        // bottom deck with the directories panel below it.
+        Rectangle {
+            background: ColorPalette.bg_surface;
+            preferred-height: footer_row.preferred-height + 12px;
+            Rectangle {
+                width: parent.width;
+                height: 1px;
+                background: ColorPalette.border_subtle;
+            }
+            Rectangle {
+                y: 1px;
+                width: parent.width;
+                height: 1px;
+                background: ColorPalette.top_edge_highlight;
+            }
+
+            footer_row := HorizontalLayout {
+                y: 6px;
+                height: parent.height - 12px;
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 10px;
+                text_summary := LineEdit {
+                    text: text_summary_text;
+                    read-only: true;
+                    font-size: FontSizes.normal;
+                    vertical-stretch: 0.0;
+                }
+            }
+        }
+
+        bottom_panel := BottomPanel {
+            bottom_panel_visibility <=> action_buttons.bottom_panel_visibility;
+            vertical-stretch: 0.0;
+            folder_choose_requested(included_paths) => {
+                root.folder_choose_requested(included_paths)
+            }
+            file_choose_requested(included_paths) => {
+                root.file_choose_requested(included_paths)
+            }
+            show_manual_add_dialog(included_paths) => {
+                GuiState.choosing_include_directories = included_paths;
+                new_directory_popup_window.show_popup()
+            }
+        }
+        }
+    }
+    }
+
+    new_directory_popup_window := PopupNewDirectories {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    select_popup_window := PopupSelectResults {
+        property <length> x_offset: 0;
+        property <length> y_offset: 0;
+        x: max(parent.x, parent.x + x_offset - self.item_width / 2.0);
+        y: parent.y + y_offset - self.all_items_height - 5px;
+        height: root.height;
+        width: root.width;
+        open_custom_select_popup() => {
+            custom_select_popup_window.show_popup();
+        }
+    }
+
+    custom_select_popup_window := PopupCustomSelect {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    delete_popup_window := PopupDelete {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    trash_popup_window := PopupTrash {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    move_popup_window := PopupMoveFolders {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    rename_extension_popup_window := PopupRenameBadExtensions {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    rename_bad_file_name_popup_window := PopupRenameBadFileNames {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    rename_file_popup_window := PopupRenameFile {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    error_popup_window := PopupError {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    save_popup_window := PopupSave {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    sort_popup_window := PopupSortResults {
+        property <length> x_offset: 0;
+        property <length> y_offset: 0;
+        x: max(parent.x, parent.x + x_offset - self.item_width / 2.0);
+        y: parent.y + y_offset - self.all_items_height - 5px;
+        height: root.height;
+        width: root.width;
+    }
+
+    tool_settings_popup_window := PopupToolSettings {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    clean_popup_window := PopupCleanExif {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+        title_text: Translations.clean_text;
+
+        action_confirmed() => {
+            Callabler.clean_exif_items();
+        }
+    }
+
+    clean_cache_popup_window := PopupCleanCache {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+
+        start_cleaning() => {
+            Callabler.start_cache_cleaning();
+        }
+
+        stop_cleaning() => {
+            Callabler.stop_cache_cleaning();
+        }
+    }
+
+    other_apps_popup_window := PopupOtherApps {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    help_popup_window := PopupHelp {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+    }
+
+    crop_video_popup_window := PopupCropVideo {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+        title_text: Translations.crop_videos_text;
+
+        action_confirmed() => {
+            Callabler.crop_video_items();
+        }
+    }
+
+    reencode_video_popup_window := PopupReencodeVideo {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+        title_text: Translations.reencode_videos_text;
+
+        action_confirmed() => {
+            Callabler.reencode_video_items();
+        }
+    }
+
+    hardlink_popup_window := PopupActionConfirm {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+        title_text: Translations.hardlink_text;
+        confirmation_text: Translations.hardlink_confirmation_text;
+
+        action_confirmed => {
+            Callabler.hardlink_items();
+        }
+    }
+
+    softlink_popup_window := PopupActionConfirm {
+        height: root.height;
+        width: root.width;
+        x: 0.0; y: 0.0;
+        title_text: Translations.softlink_text;
+        confirmation_text: Translations.softlink_confirmation_text;
+
+        action_confirmed => {
+            Callabler.softlink_items();
+        }
+    }
+
+    if GuiState.compare_visible: ImageCompareOverlay {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        z: 500;
+    }
+
+    if GuiState.file_dialog_open: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: ColorPalette.scrim_background_color;
+        z: 1000;
+
+        // Absorb all keyboard events so nothing behind the overlay can be triggered
+        fs := FocusScope {
+            x: 0; y: 0;
+            width: parent.width;
+            height: parent.height;
+            enabled: true;
+            key-pressed(event) => { EventResult.accept }
+            key-released(event) => { EventResult.accept }
+        }
+
+        // Absorb all pointer/mouse events so nothing behind the overlay can be clicked
+        TouchArea {
+            x: 0; y: 0;
+            width: parent.width;
+            height: parent.height;
+            mouse-cursor: MouseCursor.default;
+        }
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: Translations.file_dialog_open_text;
+            font-size: FontSizes.header;
+            color: ColorPalette.scrim_text_color;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            wrap: TextWrap.word-wrap;
+        }
+
+        init => { fs.focus(); }
+    }
+
+    scan_ended(scan_text) => {
+        text_summary_text = scan_text;
+        root.scanning = false;
+        root.stop_requested = false;
+    }
+
+    processing_ended(process_text) => {
+        text_summary_text = process_text;
+        root.processing = false;
+        root.stop_requested = false;
+    }
+
+    reset_selection(active_tab) => {
+        main_list.reset_selection(active_tab);
+    }
+
+    initialize_popup_sizes => {
+        sort_popup_window.show_popup();
+        sort_popup_window.close_popup();
+        select_popup_window.show_popup();
+        select_popup_window.close_popup();
+    }
+
+    show_action_popup(request, data) => {
+        if (request == PopupRequest.Move) {
+            move_popup_window.folder_name = data;
+            move_popup_window.show_popup();
+        } else if (request == PopupRequest.Delete) {
+            delete_popup_window.show_popup();
+        } else if (request == PopupRequest.Trash) {
+            trash_popup_window.show_popup();
+        } else if (request == PopupRequest.CleanExif) {
+            clean_popup_window.show_popup();
+        } else if (request == PopupRequest.OptimizeVideo) {
+            if (data == "crop") {
+                crop_video_popup_window.show_popup();
+            } else {
+                reencode_video_popup_window.show_popup();
+            }
+        } else if (request == PopupRequest.Symlink) {
+            softlink_popup_window.show_popup();
+        } else if (request == PopupRequest.RenameBadExtension) {
+            rename_extension_popup_window.show_popup();
+        } else if (request == PopupRequest.RenameBadFileName) {
+            rename_bad_file_name_popup_window.show_popup();
+        } else if (request == PopupRequest.Hardlink) {
+            hardlink_popup_window.show_popup();
+        } else if (request == PopupRequest.Save) {
+            save_popup_window.show_popup();
+        } else {
+            debug("Unsupported popup request");
+        }
+    }
+
+    show_rename_single_file_popup(idx, current_name) => {
+        rename_file_popup_window.show_popup(idx, current_name);
+    }
+
+    // Manual resize grip: frameless windows expose no OS resize borders, so
+    // dragging this corner calls window_resize with the desired outer size.
+    Rectangle {
+        x: root.width - self.width;
+        y: root.height - self.height;
+        width: 18px;
+        height: 18px;
+        visible: !root.maximized;
+        opacity: grip_touch.has-hover ? 1.0 : 0.5;
+        property <length> start_w;
+        property <length> start_h;
+        Path {
+            x: 4px;
+            y: 4px;
+            width: 10px;
+            height: 10px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            fill: transparent;
+            stroke: ColorPalette.text_muted;
+            stroke-width: 1.5px;
+            commands: "M 0 10 L 10 0 M 4 10 L 10 4";
+        }
+        grip_touch := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            mouse-cursor: nwse-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down) {
+                    parent.start_w = root.width;
+                    parent.start_h = root.height;
+                }
+            }
+            moved => {
+                Callabler.window_resize(parent.start_w + (self.mouse-x - self.pressed-x),
+                                        parent.start_h + (self.mouse-y - self.pressed-y));
+            }
+        }
+    }
+
+    show_error_popup(message) => {
+        error_popup_window.show_popup(message);
+    }
+}

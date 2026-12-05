@@ -1,0 +1,136 @@
+import { Settings } from "settings.slint";
+
+export global ColorPalette {
+    // ── Semantic color tokens (Aurora Deck / DESIGN.md source of truth) ─
+    // Backgrounds
+    in-out property <color> bg_canvas: Settings.dark_theme ? #0A0C10 : #F5F7FA;
+    in-out property <color> bg_surface: Settings.dark_theme ? #12151C : #FFFFFF;
+    in-out property <color> bg_surface_raised: Settings.dark_theme ? #171B24 : #FFFFFF;
+    in-out property <color> bg_surface_muted: Settings.dark_theme ? #0E1116 : #EDF3F8;
+    // Mid-tone surface for hover/pressed states (between surface and raised)
+    in-out property <color> bg_surface_hover: Settings.dark_theme ? #14181F : #F0F4F9;
+    // Borders
+    in-out property <color> border_subtle: Settings.dark_theme ? #ffffff0f : #0f17240f;
+    in-out property <color> border_strong: Settings.dark_theme ? #ffffff2e : #0f172426;
+    // 1px top-edge highlight for raised panels (layer as a 1px Rectangle child)
+    in-out property <color> top_edge_highlight: Settings.dark_theme ? #ffffff1a : #ffffff;
+    // Text
+    in-out property <color> text_primary: Settings.dark_theme ? #F3F7FB : #182230;
+    in-out property <color> text_secondary: Settings.dark_theme ? #8B95A5 : #526273;
+    in-out property <color> text_muted: Settings.dark_theme ? #6B7484 : #68788B;
+    // Accent
+    in-out property <color> accent_cyan: Settings.dark_theme ? #22D3EE : #0E7490;
+    in-out property <color> accent_blue: Settings.dark_theme ? #4F8CFF : #2F6FED;
+    in-out property <color> accent_primary: self.accent_blue;
+    in-out property <color> accent_primary_hover: Settings.dark_theme ? #6AA0FF : #4A80F0;
+    in-out property <color> accent_soft: Settings.dark_theme ? #4F8CFF22 : #2F6FED14;
+    in-out property <color> accent_soft_hover: Settings.dark_theme ? #4F8CFF33 : #2F6FED22;
+    // Status
+    in-out property <color> status_success: Settings.dark_theme ? #34D399 : #3CCB7F;
+    in-out property <color> status_warning: Settings.dark_theme ? #FBBF24 : #F5B454;
+    in-out property <color> status_danger: Settings.dark_theme ? #F87171 : #E5484D;
+    in-out property <color> status_info: #7CC4FF;
+    in-out property <color> focus_ring: #8AB4FF;
+
+    // ── Radius scale ─────────────────────────────────────────────────
+    in-out property <length> radius_sm: 4px;
+    in-out property <length> radius_md: 8px;
+    in-out property <length> radius_lg: 12px;
+    in-out property <length> radius_xl: 16px;
+    // Aurora Deck radii
+    in-out property <length> radius_card: 14px;
+    in-out property <length> radius_control: 10px;
+    in-out property <length> radius_chip: 6px;
+
+    // ── Aurora gradient / glow brushes ───────────────────────────────
+    // Primary CTA fill (cyan->blue). For the CTA glow, layer a Rectangle
+    // with `accent_glow` behind the button: the glow is composed manually
+    // rather than coming from a blur filter on the button itself.
+    out property <brush> accent_gradient: Settings.dark_theme ? @linear-gradient(90deg, #22D3EE, #4F8CFF) : @linear-gradient(90deg, #0E7490, #2F6FED);
+    out property <brush> accent_glow: @radial-gradient(circle, #22D3EE4d, #4F8CFF00);
+
+    // ── Spacing scale ────────────────────────────────────────────────
+    in-out property <length> spacing_xs: 4px;
+    in-out property <length> spacing_sm: 8px;
+    in-out property <length> spacing_md: 12px;
+    in-out property <length> spacing_lg: 16px;
+    in-out property <length> spacing_xl: 24px;
+
+    // ── Backward-compatible aliases (values updated to new tokens) ───
+    // Tabs at left side
+    in-out property <color> tab_selected_color: self.accent_soft;
+    in-out property <color> tab_hovered_color: Settings.dark_theme ? #ffffff08 : #00000008;
+    in-out property <color> tab_active_bar: self.accent_primary;
+    // Draggable divider between panels
+    in-out property <color> splitter_color: self.border_subtle;
+    in-out property <color> splitter_line_color: self.border_strong;
+    // ListView
+    in-out property <color> list_view_item_color: self.bg_surface;
+    in-out property <color> list_view_item_hovered_color: self.bg_surface_raised;
+    in-out property <color> list_view_item_selected_color: self.accent_soft;
+    in-out property <color> list_view_item_selected_hovered_color: self.accent_soft_hover;
+    in-out property <color> list_view_header_color: self.bg_surface_muted;
+    in-out property <color> list_view_clicked_header_color: self.bg_surface_raised;
+    in-out property <color> list_view_text_color: self.text_primary;
+    in-out property <color> list_view_header_text_color: self.text_secondary;
+
+    // Popup
+    in-out property <color> popup_background: self.bg_surface_raised;
+    in-out property <color> popup_background_border: self.border_subtle;
+    in-out property <color> popup_background_footer: self.bg_surface_muted;
+    in-out property <color> popup_background_title_line: self.bg_surface_muted;
+    in-out property <color> popup_backdrop: Settings.dark_theme ? #00000080 : #0000004d;
+    in-out property <color> popup_border_color: self.border_strong;
+    in-out property <color> popup_title_text_color: self.text_primary;
+    in-out property <color> popup_body_text_color: self.text_secondary;
+    in-out property <color> popup_danger_color: self.status_danger;
+
+    // Generic item colors
+    in-out property <color> line_item_color: self.bg_surface;
+    in-out property <color> remove_item_color_button: self.bg_surface_raised;
+    in-out property <color> hint_color: self.text_muted;
+
+    // Compare (image diff overlay)
+    in-out property <color> compare_left_value_color: Settings.dark_theme ? #6699cc : #224488;
+    in-out property <color> compare_right_value_color: Settings.dark_theme ? #cc9966 : #885522;
+    in-out property <color> compare_divider_color: self.border_subtle;
+    in-out property <color> compare_info_background: self.bg_surface_raised;
+    in-out property <color> compare_info_border: self.border_subtle;
+    in-out property <color> compare_loading_card_background: self.bg_surface_raised;
+    in-out property <color> compare_main_background: self.bg_canvas;
+    in-out property <color> compare_title_color: self.text_primary;
+    in-out property <color> compare_resolution_mismatch_background: #ff880033;
+    in-out property <color> compare_diff_background: #000000;
+    in-out property <color> compare_image_panel_background: Settings.dark_theme ? #0e0e0e : #e0e0e0;
+    in-out property <color> compare_split_divider_color: self.border_strong;
+    in-out property <color> compare_thumbnail_background: self.bg_surface_muted;
+
+    // Error / accents / simple mode
+    in-out property <color> error_text_color: self.status_danger;
+
+    in-out property <color> accent_color: self.accent_primary;
+    in-out property <color> accent_text_color: #ffffff;
+    in-out property <color> main_text_color: self.text_primary;
+    in-out property <color> secondary_text_color: self.text_secondary;
+
+    in-out property <color> scrim_background_color: Settings.dark_theme ? #00000080 : #0000004d;
+    in-out property <color> scrim_text_color: self.text_primary;
+
+    in-out property <color> feature_ok_color: self.status_success;
+    in-out property <color> feature_fail_color: self.status_danger;
+
+    public pure function get_listview_color(selected: bool, hovered: bool) -> color {
+        if (selected) {
+            return hovered ? self.list_view_item_selected_hovered_color : self.list_view_item_selected_color;
+        } else {
+            return hovered ? self.list_view_item_hovered_color : self.list_view_item_color;
+        }
+    }
+    public pure function get_listview_color_with_header(selected: bool, hovered: bool, header: bool) -> color {
+        if (header) {
+            return selected ? self.list_view_clicked_header_color : self.list_view_header_color;
+        } else {
+            return self.get_listview_color(selected, hovered);
+        }
+    }
+}

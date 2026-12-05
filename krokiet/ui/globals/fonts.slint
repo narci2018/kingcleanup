@@ -1,0 +1,34 @@
+export global FontSizes {
+    // ── Type scale (DESIGN.md) ──────────────────────────────────────
+    // Display - onboarding / simple mode hero only
+    out property <length> display: 28px;
+    // Headings
+    out property <length> h1: 22px;
+    out property <length> h2: 18px;
+    out property <length> h3: 15px;
+    // Body
+    out property <length> body: 13px;
+    out property <length> body_strong: 13px;
+    // Caption / meta
+    out property <length> caption: 12px;
+    out property <length> micro: 11px;
+    // Eyebrow / overline label (uppercase, above section headings).
+    // Text supports `letter-spacing` in this Slint version; apply it at the
+    // call site (e.g. `letter-spacing: 1px;`), it is not a global scale value.
+    out property <length> eyebrow: 11px;
+
+    // ── Backward-compatible aliases ────────────────────────────────
+    out property <length> title: 22px;
+    out property <length> header: 18px;
+    out property <length> normal: 13px;
+    out property <length> small: 12px;
+
+    // ── Weight ──────────────────────────────────────────────────────
+    out property <int> bold_weight: 600;
+    out property <int> bold_light: 500;
+
+    // ── Font families ──────────────────────────────────────────────
+    out property <string> ui_font: "Geist, 'SF Pro Text', 'Segoe UI Variable Text', 'Noto Sans', sans-serif";
+    out property <string> display_font: "Geist, 'SF Pro Display', 'Segoe UI Variable Display', 'Noto Sans', sans-serif";
+    out property <string> mono_font: "'Geist Mono', 'Cascadia Mono', 'JetBrains Mono', monospace";
+}

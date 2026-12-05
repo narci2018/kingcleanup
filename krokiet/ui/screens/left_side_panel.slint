@@ -1,0 +1,315 @@
+import { Button, ListView } from "std-widgets.slint";
+import { ActiveTab, BottomPanelVisibility } from "../globals/common.slint";
+import { ColorPalette } from "../globals/color_palette.slint";
+import { GuiState } from "../globals/gui_state.slint";
+import { Callabler } from "../globals/callabler.slint";
+import { FontSizes } from "../globals/fonts.slint";
+import { Translations } from "../globals/translations.slint";
+import { MaxTextMeasure } from "../globals/text_size.slint";
+import { HelpIcon } from "../components/help_icon.slint";
+import { IconLayers, IconFolder, IconDisk, IconFile, IconTrash, IconImage, IconPlay, IconCopy, IconArrowRight, IconSearch, IconShield, IconGear, IconClose, IconSliders } from "../components/line_icons.slint";
+
+// Aurora round icon button (replaces the fluent std Button, which rendered as
+// an oversized blue block and collided with its neighbours). 0 = settings
+// gear, 1 = per-tool subsettings sliders.
+component RoundIconButton inherits Rectangle {
+    in property <int> icon_kind;
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: ColorPalette.radius_control;
+    background: ri_touch.has-hover ? ColorPalette.bg_surface_hover : ColorPalette.bg_surface_muted;
+    border-width: 1px;
+    border-color: ri_touch.has-hover ? ColorPalette.border_strong : ColorPalette.border_subtle;
+    animate background, border-color { duration: 100ms; easing: ease; }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 17px;
+        height: 17px;
+        if root.icon_kind == 0: IconGear {
+            width: parent.width;
+            height: parent.height;
+            color: ri_touch.has-hover ? ColorPalette.accent_cyan : ColorPalette.text_secondary;
+        }
+        if root.icon_kind == 1: IconSliders {
+            width: parent.width;
+            height: parent.height;
+            color: ri_touch.has-hover ? ColorPalette.accent_cyan : ColorPalette.text_secondary;
+        }
+    }
+    ri_touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component TabItem {
+    in property <string> text;
+    in property <ActiveTab> curr_tab;
+    callback changed_active_tab();
+
+    property <bool> active: GuiState.active_tab == root.curr_tab;
+    property <color> icon_color: root.active ? ColorPalette.accent_cyan : ColorPalette.text_secondary;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        horizontal-stretch: 1.0;
+        border-radius: ColorPalette.radius_control;
+        background: root.active ? ColorPalette.bg_surface_raised
+            : (touch-area.has-hover ? ColorPalette.bg_surface_hover : transparent);
+        animate background {
+            duration: 120ms;
+            easing: ease;
+        }
+        touch_area := TouchArea {
+            clicked => {
+                if (GuiState.active_tab == root.curr_tab) {
+                    return;
+                }
+                GuiState.active_tab = root.curr_tab;
+                Callabler.tab_changed();
+                changed_active_tab();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        alignment: LayoutAlignment.start;
+        layout_rectangle := VerticalLayout {
+            empty_rectangle := Rectangle { }
+
+            current_rectangle := Rectangle {
+                visible: root.active;
+                border-radius: 0.75px;
+                width: 1.5px;
+                height: 0px;
+                background: ColorPalette.accent_gradient;
+                animate height {
+                    duration: 150ms;
+                    easing: ease;
+                }
+            }
+
+            empty_rectangle2 := Rectangle { }
+        }
+    }
+
+    if root.curr_tab == ActiveTab.DuplicateFiles: IconLayers { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.EmptyFolders: IconFolder { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.BigFiles: IconDisk { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.EmptyFiles: IconFile { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.TemporaryFiles: IconTrash { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.SimilarImages: IconImage { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.SimilarVideos: IconPlay { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.SimilarMusic: IconCopy { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.InvalidSymlinks: IconArrowRight { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.BrokenFiles: IconSearch { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.BadExtensions: IconFile { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.ExifRemover: IconShield { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.VideoOptimizer: IconGear { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.DiskUsage: IconDisk { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+    if root.curr_tab == ActiveTab.BadNames: IconClose { x: 10px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; color: root.icon_color; }
+
+    Text {
+        text: root.text;
+        x: 34px;
+        width: parent.width - 46px;
+        height: parent.height;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+        font-size: FontSizes.normal;
+        font-weight: FontSizes.bold_light;
+        color: root.active ? ColorPalette.text_primary : ColorPalette.text_secondary;
+    }
+
+    states [
+        is-selected when root.active: {
+            current_rectangle.height: layout_rectangle.height;
+        }
+        is-not-selected when !root.active: {
+            current_rectangle.height: 0px;
+        }
+    ]
+}
+
+component PanelToggle inherits Rectangle {
+    in property <bool> collapsed;
+    callback clicked();
+
+    width: 18px;
+    height: 18px;
+    border-radius: ColorPalette.radius_chip;
+    background: touch_area.has-hover ? ColorPalette.bg_surface_hover : transparent;
+
+    Path {
+        width: 6px;
+        height: 10px;
+        viewbox-width: 6;
+        viewbox-height: 10;
+        commands: root.collapsed ? "M 0 0 L 6 5 L 0 10" : "M 6 0 L 0 5 L 6 10";
+        stroke: ColorPalette.text_secondary;
+        stroke-width: 1.5px;
+        opacity: touch_area.has-hover ? 1.0 : 0.6;
+    }
+
+    touch_area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component LeftSidePanel {
+    callback changed_active_tab();
+
+    // Measure the natural width of every tool label so the panel auto-sizes
+    // to the widest translated name without any hard-coded per-language constant.
+    t_tools := MaxTextMeasure {
+        font-size: FontSizes.normal;
+        font-weight: FontSizes.bold_light;
+        texts: [
+            Translations.tool_duplicate_files_text,
+            Translations.tool_empty_folders_text,
+            Translations.tool_big_files_text,
+            Translations.tool_empty_files_text,
+            Translations.tool_temporary_files_text,
+            Translations.tool_similar_images_text,
+            Translations.tool_similar_videos_text,
+            Translations.tool_music_duplicates_text,
+            Translations.tool_invalid_symlinks_text,
+            Translations.tool_broken_files_text,
+            Translations.tool_bad_extensions_text,
+            Translations.tool_exif_remover_text,
+            Translations.tool_video_optimizer_text,
+            Translations.tool_bad_names_text,
+            Translations.tool_disk_usage_text,
+        ];
+    }
+
+    callback show_tool_settings();
+    callback show_help();
+
+    preferred-width: GuiState.left_panel_collapsed ? 18px : t_tools.measure_width + 46px;
+
+    // Rail chrome: raised surface behind all content, 1px right-edge divider.
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: ColorPalette.bg_surface;
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            height: parent.height;
+            background: ColorPalette.border_subtle;
+        }
+    }
+
+    if !GuiState.left_panel_collapsed: VerticalLayout {
+        spacing: 2px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        Rectangle {
+            visible: GuiState.active_tab != ActiveTab.About;
+            height: 80px;
+            Image {
+                width: parent.height;
+                source: @image-url("../../icons/krokiet_logo_flag.svg");
+                image-fit: ImageFit.contain;
+            }
+
+            touch_area := TouchArea {
+                clicked => {
+                    GuiState.active_tab = ActiveTab.About;
+                    Callabler.tab_changed();
+                    root.changed_active_tab();
+                    GuiState.bottom_panel_visibility = BottomPanelVisibility.NotVisible;
+                }
+            }
+
+            HelpIcon {
+                x: parent.width - self.width;
+                y: 0px;
+                width: 22px;
+                height: 22px;
+                clicked => {
+                    root.show_help();
+                }
+            }
+        }
+
+        // Section eyebrow above the tool list (uppercase via to-uppercase on the
+        // existing "Tools" key - no new i18n entry).
+        Rectangle {
+            height: 26px;
+            Text {
+                text: Translations.help_tools_text.to-uppercase();
+                x: 10px;
+                width: parent.width - 20px;
+                height: parent.height;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+                font-size: FontSizes.eyebrow;
+                letter-spacing: 1.4px;
+                font-weight: FontSizes.bold_weight;
+                color: ColorPalette.text_muted;
+            }
+        }
+
+        ListView {
+            out property <length> element_size: 36px;
+            out property <[{name: string, tab: ActiveTab}]> tools_model <=> GuiState.tools_model;
+
+            for r[idx] in tools_model: TabItem {
+                height: parent.element_size;
+                text: r.name;
+                curr_tab: r.tab;
+                changed_active_tab() => {
+                    root.changed_active_tab();
+                }
+            }
+        }
+
+        Rectangle {
+            min-width: 90px;
+            height: 34px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 4px;
+                RoundIconButton {
+                    icon_kind: 0;
+                    visible: GuiState.active_tab != ActiveTab.Settings;
+                    clicked => {
+                        GuiState.active_tab = ActiveTab.Settings;
+                        Callabler.tab_changed();
+                        root.changed_active_tab();
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                RoundIconButton {
+                    icon_kind: 1;
+                    visible: GuiState.available_subsettings;
+                    clicked => {
+                        root.show_tool_settings();
+                    }
+                }
+            }
+        }
+    }
+
+    PanelToggle {
+        x: 0px;
+        y: 0px;
+        collapsed: GuiState.left_panel_collapsed;
+        clicked => {
+            GuiState.left_panel_collapsed = !GuiState.left_panel_collapsed;
+        }
+    }
+}

@@ -1,0 +1,82 @@
+import { Button } from "std-widgets.slint";
+import { PopupBackdrop } from "popup_backdrop.slint";
+import { ColorPalette } from "../globals/color_palette.slint";
+import { Translations } from "../globals/translations.slint";
+import { FontSizes } from "../globals/fonts.slint";
+
+export component PopupBase inherits PopupWindow {
+    in-out property <string> title_text: "TODO - needs to be changed";
+    in-out property <string> ok_text <=> Translations.ok_button_text;
+    in-out property <string> cancel_text <=> Translations.cancel_button_text;
+    in-out property <bool> enabled_ok_button: true;
+    in-out property <bool> show_cancel_button: true;
+    in property <length> popup_min_height: 0px;
+    // Danger variant: destructive confirmations get a red title accent
+    in property <bool> danger: false;
+
+    callback ok_clicked();
+    callback cancel_clicked();
+
+    height: max(popup_min_height, vlayout.preferred-height);
+    close-policy: PopupClosePolicy.no-auto-close;
+    PopupBackdrop { }
+
+    rect := Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: ColorPalette.radius_xl;
+        border-color: danger ? ColorPalette.status_danger : ColorPalette.popup_border_color;
+        border-width: 1px;
+        background: ColorPalette.popup_background;
+        vlayout := VerticalLayout {
+            padding: 1px;
+            Rectangle {
+                background: danger ? (ColorPalette.status_danger.with-alpha(0.15)) : ColorPalette.popup_background_title_line;
+                border-top-left-radius: ColorPalette.radius_lg;
+                border-top-right-radius: ColorPalette.radius_lg;
+
+                Text {
+                    vertical-stretch: 0.0;
+                    min-height: 32px;
+                    text <=> title_text;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    font-size: FontSizes.h3;
+                    font-weight: FontSizes.bold_weight;
+                    color: danger ? ColorPalette.status_danger : ColorPalette.popup_title_text_color;
+                }
+            }
+
+            @children
+
+            Rectangle {
+                background: ColorPalette.popup_background_footer;
+                border-bottom-left-radius: ColorPalette.radius_lg;
+                border-bottom-right-radius: ColorPalette.radius_lg;
+
+                HorizontalLayout {
+                    padding: ColorPalette.spacing_sm + 2px;
+                    spacing: ColorPalette.spacing_sm;
+                    Button {
+                        enabled <=> enabled_ok_button;
+                        text <=> ok_text;
+                        primary: true;
+                        clicked => {
+                            root.close();
+                            ok_clicked();
+                        }
+                    }
+
+                    Rectangle { }
+
+                    if show_cancel_button: Button {
+                        text <=> cancel_text;
+                        clicked => {
+                            root.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
