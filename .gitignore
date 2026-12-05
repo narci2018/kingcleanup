@@ -56,7 +56,15 @@ test/
 temp/
 
 # --- KingCleanUp local tooling (not for distribution) ---
-/.stitch/
+/.stitch/*
+!/.stitch/DESIGN.md
+!/.stitch/metadata.json
+!/.stitch/designs/
+!/.stitch/designs/*.png
+!/.stitch/designs/*.jpg
+/.stitch/designs/*.raw
+!/.stitch/wave3_build.ps1
+!/.stitch/wave5_verify.ps1
 /.opencode/
 /.zcode/
 /.swarm_*.md

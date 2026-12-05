@@ -1,0 +1,40 @@
+{
+  "projectId": "13615247358910268603",
+  "title": "Czkawka Krokiet GUI Redesign",
+  "screens": [
+    {
+      "screenId": "7044ed946b4b4817b8b2f1b5a2f25074",
+      "title": "Krokiet - Duplicates Workspace",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/main_workspace.png"
+    },
+    {
+      "screenId": "2cb6906f2ce34c2aac80a2c8f1a13303",
+      "title": "Krokiet - Scan Progress Card",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/scan_progress.png"
+    },
+    {
+      "screenId": "8233eeb4d28a4cdcab804223962c0a0e",
+      "title": "Similar Images Compare",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/similar_images_compare.png"
+    },
+    {
+      "screenId": "58825abba95142d5a3515c7b0705a5a6",
+      "title": "Krokiet - Settings",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/settings.png"
+    },
+    {
+      "screenId": "b713d46443784db98fd8be4a73ac7700",
+      "title": "Krokiet - Simple Mode Home",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/simple_mode.png"
+    }
+  ],
+  "designSystem": {
+    "assetId": "d8f42e7a30ae4ccd9b124762e4100732",
+    "displayName": "Krokiet"
+  }
+}
