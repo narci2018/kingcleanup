@@ -65,6 +65,7 @@ temp/
 /.stitch/designs/*.raw
 !/.stitch/wave3_build.ps1
 !/.stitch/wave5_verify.ps1
+!/.stitch/wave6_verify.ps1
 /.opencode/
 /.zcode/
 /.swarm_*.md
