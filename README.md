@@ -53,6 +53,45 @@ You can read more about the 12.0 release, its new features, and the issues that 
 - English article - https://medium.com/@qarmin/krokiet-czkawka-12-0-6fa09c43c3b9
 - Polish article - https://medium.com/@qarmin/krokiet-czkawka-12-0-c5dad2116793
 
+## Download & Install
+
+Prebuilt binaries are produced by the GitHub Actions workflow in
+[`.github/workflows/kingcleanup.yml`](.github/workflows/kingcleanup.yml) and
+attached to every [release](https://github.com/narci2018/kingcleanup/releases).
+
+| Platform | Artifact |
+|---|---|
+| Windows x64 | `KingCleanUp-windows-x64.zip` → `KingCleanUp.exe` |
+| macOS Apple Silicon | `KingCleanUp-macos-arm64.zip` → `KingCleanUp.app` |
+| macOS Intel | `KingCleanUp-macos-x64.zip` → `KingCleanUp.app` |
+
+### macOS: first launch
+
+The macOS build is **not signed with an Apple Developer certificate** (only an
+ad-hoc signature), so Gatekeeper will refuse to open it on first launch with
+*"KingCleanUp.app is damaged"* or *"cannot be opened because the developer
+cannot be verified"*. Run this once in Terminal after unzipping:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/KingCleanUp.app
+```
+
+(Replace the path with wherever you unzipped it, e.g. `~/Downloads/KingCleanUp.app`.)
+
+Then open normally — double-click in Finder, or:
+
+```bash
+open /Applications/KingCleanUp.app
+```
+
+If macOS still blocks it, allow it once under
+**System Settings → Privacy & Security → Security → "Open Anyway"**.
+
+### Windows: first launch
+
+The Windows build is unsigned, so SmartScreen may show
+*"Windows protected your PC"*. Click **More info → Run anyway** once.
+
 ## Usage, installation, compilation, requirements, license
 
 Each tool uses different technologies, so you can find instructions for each of them in the appropriate file:
