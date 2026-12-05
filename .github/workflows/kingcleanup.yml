@@ -30,9 +30,8 @@ jobs:
             target: aarch64-apple-darwin
             artifact: KingCleanUp-macos-arm64
             bin: krokiet
-          - os: macos-15-large
+          - os: macos-13
             target: x86_64-apple-darwin
-            fat_bin: krokiet
             artifact: KingCleanUp-macos-x64
             bin: krokiet
 
