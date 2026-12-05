@@ -26,7 +26,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             artifact: KingCleanUp-windows-x64
             bin: krokiet.exe
-          - os: macos-15-arm64
+          - os: macos-26-arm64
             target: aarch64-apple-darwin
             artifact: KingCleanUp-macos-arm64
             bin: krokiet
