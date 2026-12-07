@@ -409,11 +409,15 @@ impl DuplicateFinder {
                             return None;
                         }
                         wait_while_paused(self.get_cd().pause_flag.as_ref(), stop_flag);
-                        match hash_calculation_limit(buffer, &file_entry, check_type, PREHASHING_BUFFER_SIZE, progress_handler.size_counter()) {
-                            Ok(hash_string) => {
+                        // Last file logged before a blocking read is the one to blame
+                        // if the scan freezes without ever returning.
+                        debug!("Prehashing: {}", file_entry.path.display());
+                        match hash_calculation_limit(buffer, &file_entry, check_type, PREHASHING_BUFFER_SIZE, progress_handler.size_counter(), stop_flag) {
+                            Ok(Some(hash_string)) => {
                                 file_entry.hash = hash_string.clone();
                                 hashmap_with_hash.entry(hash_string).or_default().push(file_entry);
                             }
+                            Ok(None) => return None, // cancelled mid-file
                             Err(s) => errors.push(s),
                         }
                         progress_handler.increase_items(1);
@@ -590,6 +594,7 @@ impl DuplicateFinder {
                         }
                         wait_while_paused(self.get_cd().pause_flag.as_ref(), stop_flag);
 
+                        debug!("Full hashing: {}", file_entry.path.display());
                         match hash_calculation(buffer, &file_entry, check_type, progress_handler.size_counter(), stop_flag) {
                             Ok(hash_string) => {
                                 let hash_string = hash_string?;

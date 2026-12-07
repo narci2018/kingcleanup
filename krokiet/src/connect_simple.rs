@@ -12,6 +12,7 @@ use czkawka_core::common::{format_time, split_path, split_path_compare};
 use czkawka_core::tools::duplicate::{DuplicateEntry, DuplicateFinder, DuplicateFinderParameters, Info as DuplicateInfo};
 use czkawka_core::tools::empty_folder::{EmptyFolder, FolderEntry};
 use humansize::{BINARY, format_size};
+use log::{error, info};
 use rayon::prelude::*;
 use slint::{ComponentHandle, Model, SharedString, VecModel, Weak};
 use sysinfo::Disks;
@@ -260,6 +261,7 @@ fn connect_simple_scan(app: &MainWindow, shared_models: &Arc<Mutex<crate::Shared
             flag.store(false, Ordering::Relaxed);
         }
         stop_flag_stop.store(true, Ordering::Relaxed);
+        info!("Simple scan: stop requested");
     });
 }
 
@@ -362,45 +364,74 @@ fn scan_simple_duplicates(a: Weak<MainWindow>, sd: ScanData, dirs: Vec<PathBuf>,
     thread::Builder::new()
         .stack_size(DEFAULT_THREAD_SIZE)
         .spawn(move || {
-            let params = DuplicateFinderParameters::new(CheckingMethod::Hash, HashType::Blake3, true, 512 * 1024, 256 * 1024, false);
-            let mut tool = DuplicateFinder::new(params);
-            set_common_settings(&mut tool, &sd.custom_settings, &sd.stop_flag);
-            // Simple mode ignores expert-only filters: the persisted expert
-            // minimum file size (16KB default) silently hides small files,
-            // which reads as "no duplicates" for legit small duplicates.
-            tool.set_minimal_file_size(0);
-            tool.set_maximal_file_size(u64::MAX);
-            tool.set_included_paths(dirs);
-            tool.set_excluded_items(SIMPLE_EXCLUDED_ITEMS.iter().map(|s| s.to_string()).collect());
-            tool.set_pause_flag(pause_flag.clone());
-            tool.search(&sd.stop_flag, Some(&sd.progress_sender));
-
-            let stopped = tool.get_stopped_search();
-            let mut vector = tool.get_files_sorted_by_hash().values().flatten().cloned().map(|items| (None, items)).collect::<Vec<_>>();
-
-            for (_first, vec) in &mut vector {
-                vec.par_sort_unstable_by(|a, b| split_path_compare(a.path.as_path(), b.path.as_path()));
+            let started = std::time::Instant::now();
+            info!("Simple duplicate scan started on {} root dirs", dirs.len());
+            // A panic anywhere in the scan would otherwise leave the UI stuck on
+            // the "scanning" stage forever, with the stop button looking dead.
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_simple_duplicates(&sd, dirs, pause_flag)));
+            match outcome {
+                Ok((rows, messages_data, info, items_found, groups_number, lost_space, stopped)) => {
+                    info!("Simple duplicate scan finished in {:?} (stopped={stopped})", started.elapsed());
+                    // Window may already be closed - nothing to do then.
+                    let _ = a.upgrade_in_event_loop(move |app| {
+                        write_simple_duplicates_results(&app, rows, messages_data, info, items_found, groups_number, lost_space, stopped);
+                    });
+                }
+                Err(panic) => {
+                    let reason = panic
+                        .downcast_ref::<&str>()
+                        .map(|s| (*s).to_string())
+                        .or_else(|| panic.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "unknown panic".to_string());
+                    let _ = a.upgrade_in_event_loop(move |app| {
+                        fail_simple_scan(&app, &reason);
+                    });
+                }
             }
-            // Newest file of every group first - it stays unchecked (recommended
-            // to keep) while all older duplicates start checked for deletion.
-            for (_first, vec) in &mut vector {
-                vec.sort_unstable_by(|a, b| b.get_modified_date().cmp(&a.get_modified_date()).then_with(|| split_path_compare(a.path.as_path(), b.path.as_path())));
-            }
-
-            let (critical, messages) = get_text_messages(&tool);
-            let info = tool.get_information();
-            let (items_found, groups_number, lost_space) = (info.number_of_duplicated_files_by_hash, info.number_of_groups_by_hash, info.lost_space_by_hash);
-            sd.shared_models.lock().expect("Mutex poisoned").shared_duplication_state = Some(tool);
-
-            let messages_data = MessagesData { critical, messages };
-            vector.reverse();
-            let rows = grouped_rows_recommended(vector, |fe| prepare_data_model_simple_duplicates(&fe));
-            // Window may already be closed - nothing to do then.
-            let _ = a.upgrade_in_event_loop(move |app| {
-                write_simple_duplicates_results(&app, rows, messages_data, info, items_found, groups_number, lost_space, stopped);
-            });
         })
         .expect("Cannot start scan thread");
+}
+
+#[allow(clippy::type_complexity)]
+fn run_simple_duplicates(sd: &ScanData, dirs: Vec<PathBuf>, pause_flag: Arc<AtomicBool>) -> (Vec<PlainRow>, MessagesData, DuplicateInfo, usize, usize, u64, bool) {
+    let params = DuplicateFinderParameters::new(CheckingMethod::Hash, HashType::Blake3, true, 512 * 1024, 256 * 1024, false);
+    let mut tool = DuplicateFinder::new(params);
+    set_common_settings(&mut tool, &sd.custom_settings, &sd.stop_flag);
+    // Simple mode ignores expert-only filters: the persisted expert
+    // minimum file size (16KB default) silently hides small files,
+    // which reads as "no duplicates" for legit small duplicates.
+    tool.set_minimal_file_size(0);
+    tool.set_maximal_file_size(u64::MAX);
+    tool.set_included_paths(dirs);
+    tool.set_excluded_items(SIMPLE_EXCLUDED_ITEMS.iter().map(|s| s.to_string()).collect());
+    tool.set_pause_flag(pause_flag);
+    tool.search(&sd.stop_flag, Some(&sd.progress_sender));
+
+    let stopped = tool.get_stopped_search();
+    let mut vector = tool.get_files_sorted_by_hash().values().flatten().cloned().map(|items| (None, items)).collect::<Vec<_>>();
+
+    for (_first, vec) in &mut vector {
+        vec.par_sort_unstable_by(|a, b| split_path_compare(a.path.as_path(), b.path.as_path()));
+    }
+    // Newest file of every group first - it stays unchecked (recommended
+    // to keep) while all older duplicates start checked for deletion.
+    for (_first, vec) in &mut vector {
+        vec.sort_unstable_by(|a, b| {
+            b.get_modified_date()
+                .cmp(&a.get_modified_date())
+                .then_with(|| split_path_compare(a.path.as_path(), b.path.as_path()))
+        });
+    }
+
+    let (critical, messages) = get_text_messages(&tool);
+    let info = tool.get_information();
+    let (items_found, groups_number, lost_space) = (info.number_of_duplicated_files_by_hash, info.number_of_groups_by_hash, info.lost_space_by_hash);
+    sd.shared_models.lock().expect("Mutex poisoned").shared_duplication_state = Some(tool);
+
+    let messages_data = MessagesData { critical, messages };
+    vector.reverse();
+    let rows = grouped_rows_recommended(vector, |fe| prepare_data_model_simple_duplicates(&fe));
+    (rows, messages_data, info, items_found, groups_number, lost_space, stopped)
 }
 
 fn scan_simple_empty_folders(a: Weak<MainWindow>, sd: ScanData, dirs: Vec<PathBuf>, pause_flag: Arc<AtomicBool>) {
@@ -456,6 +487,17 @@ fn prepare_data_model_simple_empty_folders(fe: &FolderEntry) -> RowContent {
     let data_model_int_arr: [i32; MAX_INT_DATA_EMPTY_FOLDERS] = [modification_split.0, modification_split.1];
     let data_model_int = data_model_int_arr.to_vec();
     (data_model_str, data_model_int)
+}
+
+// Panic fallback: the scan thread died, so nothing will ever publish results.
+// Without this the UI stays on the "scanning" stage forever and the stop
+// button has nothing to cancel - which is exactly how a hung scan looks.
+fn fail_simple_scan(app: &MainWindow, reason: &str) {
+    error!("Simple scan thread panicked: {reason}");
+    app.set_scanning(false);
+    app.set_processing(false);
+    app.set_stop_requested(false);
+    app.invoke_scan_ended(flk!("rust_scan_stopped").into());
 }
 
 fn write_simple_duplicates_results(app: &MainWindow, rows: Vec<PlainRow>, messages_data: MessagesData, info: DuplicateInfo, items_found: usize, groups: usize, lost_space: u64, stopped: bool) {

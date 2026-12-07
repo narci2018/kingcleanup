@@ -424,6 +424,9 @@ component StatusStrip inherits Rectangle {
 export component SimpleMode inherits Rectangle {
     in property <bool> parent_scanning;
     in property <bool> parent_results_visible;
+    // The scan is being cancelled: the stop button flips to "stopping" so the
+    // click has visible effect even when the worker is stuck in blocking I/O.
+    in property <bool> stop_requested;
     in property <ProgressToSend> progress_datas;
     in property <length> main_window_width;
     in property <length> main_window_height;
@@ -575,12 +578,12 @@ export component SimpleMode inherits Rectangle {
                                 }
                             }
                             Rectangle {
-                                width: 104px;
+                                width: stop_requested ? 132px : 104px;
                                 height: 42px;
                                 border-radius: ColorPalette.radius_control;
-                                background: stop_touch.has-hover ? ColorPalette.status_danger.with-alpha(0.24) : ColorPalette.status_danger.with-alpha(0.14);
+                                background: stop_requested ? ColorPalette.bg_surface_muted : (stop_touch.has-hover ? ColorPalette.status_danger.with-alpha(0.24) : ColorPalette.status_danger.with-alpha(0.14));
                                 border-width: 1px;
-                                border-color: ColorPalette.status_danger.with-alpha(0.45);
+                                border-color: stop_requested ? ColorPalette.border_subtle : ColorPalette.status_danger.with-alpha(0.45);
                                 HorizontalLayout {
                                     spacing: 8px;
                                     alignment: center;
@@ -588,17 +591,19 @@ export component SimpleMode inherits Rectangle {
                                     IconStop {
                                         width: 16px;
                                         height: 16px;
-                                        color: ColorPalette.status_danger;
+                                        color: stop_requested ? ColorPalette.text_muted : ColorPalette.status_danger;
                                     }
                                     Text {
-                                        text: Translations.simple_stop_text;
-                                        color: ColorPalette.status_danger;
+                                        text: stop_requested ? Translations.stopping_scan_text : Translations.simple_stop_text;
+                                        color: stop_requested ? ColorPalette.text_muted : ColorPalette.status_danger;
                                         font-size: FontSizes.caption;
                                         font-weight: FontSizes.bold_weight;
                                         vertical-alignment: center;
+                                        overflow: elide;
                                     }
                                 }
                                 stop_touch := TouchArea {
+                                    enabled: !stop_requested;
                                     clicked => { Callabler.simple_scan_stopping(); }
                                 }
                             }

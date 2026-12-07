@@ -420,6 +420,7 @@ export component MainWindow inherits Window {
                         visible: Settings.simple_mode;
                         parent_scanning: root.scanning;
                         parent_results_visible: GuiState.simple_scan_finished;
+                        stop_requested: root.stop_requested;
                         progress_datas <=> root.progress_datas;
                         main_window_width: root.width;
                         main_window_height: root.height;

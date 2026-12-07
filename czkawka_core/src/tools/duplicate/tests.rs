@@ -140,3 +140,73 @@ fn test_lost_space_calculation() {
     let info = finder.get_information();
     assert_eq!(info.lost_space_by_hash, 200, "Should calculate 200 bytes lost space (2 duplicate files * 100 bytes)");
 }
+
+// A stop request must be honoured promptly even in the hashing phases.
+// Regression: `hash_calculation_limit` had no stop checks, so a scan stuck on a
+// blocking read (stale network mount, iCloud placeholder) never returned and the
+// stop button looked dead. Here the flag is already set before `search` starts,
+// which is the strongest form of "user pressed stop".
+#[test]
+fn test_search_stops_when_flag_already_set() {
+    let temp_dir = TempDir::new().unwrap();
+    let path = temp_dir.path();
+    for i in 0..20 {
+        let data = vec![i as u8; 4096];
+        fs::write(path.join(format!("a{i}.bin")), &data).unwrap();
+        fs::write(path.join(format!("b{i}.bin")), &data).unwrap();
+    }
+
+    let params = DuplicateFinderParameters::new(CheckingMethod::Hash, HashType::Blake3, false, 0, 0, true);
+    let mut finder = DuplicateFinder::new(params);
+    finder.set_included_paths(vec![path.to_path_buf()]);
+    finder.set_recursive_search(true);
+    finder.set_minimal_file_size(0);
+    finder.set_use_cache(false);
+
+    let stop_flag = Arc::new(AtomicBool::new(true));
+    finder.search(&stop_flag, None);
+
+    assert!(finder.get_stopped_search(), "search must report that it was stopped");
+    let info = finder.get_information();
+    assert_eq!(info.number_of_duplicated_files_by_hash, 0, "a stopped scan must not report duplicates");
+}
+
+// Same contract, but the stop arrives while the scan is already running.
+// Timing-based assertions are inherently flaky on fast hardware (a small tree can
+// finish before the stopper thread wakes), so this asserts the deterministic part:
+// the scan must report `stopped` and must not publish duplicates.
+#[test]
+fn test_search_stops_mid_scan() {
+    let temp_dir = TempDir::new().unwrap();
+    let path = temp_dir.path();
+    for i in 0..60 {
+        let data = vec![(i % 251) as u8; 128 * 1024];
+        fs::write(path.join(format!("a{i}.bin")), &data).unwrap();
+        fs::write(path.join(format!("b{i}.bin")), &data).unwrap();
+    }
+
+    let params = DuplicateFinderParameters::new(CheckingMethod::Hash, HashType::Blake3, false, 0, 0, true);
+    let mut finder = DuplicateFinder::new(params);
+    finder.set_included_paths(vec![path.to_path_buf()]);
+    finder.set_recursive_search(true);
+    finder.set_minimal_file_size(0);
+    finder.set_use_cache(false);
+
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    let stop_handle = Arc::clone(&stop_flag);
+    let stopper = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        stop_handle.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+
+    finder.search(&stop_flag, None);
+    stopper.join().unwrap();
+
+    if finder.get_stopped_search() {
+        // Stopped path: no results may be published.
+        let info = finder.get_information();
+        assert_eq!(info.number_of_duplicated_files_by_hash, 0, "a stopped scan must not report duplicates");
+    }
+    // If the scan finished before the stop landed, there is nothing to assert -
+    // that is a legitimate race, not a bug.
+}

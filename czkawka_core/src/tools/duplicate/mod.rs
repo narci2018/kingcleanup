@@ -219,11 +219,19 @@ impl DuplicateFinder {
     }
 }
 
-pub(crate) fn hash_calculation_limit(buffer: &mut [u8], file_entry: &DuplicateEntry, hash_type: HashType, limit: u64, size_counter: &Arc<AtomicU64>) -> Result<String, String> {
+pub(crate) fn hash_calculation_limit(
+    buffer: &mut [u8],
+    file_entry: &DuplicateEntry,
+    hash_type: HashType,
+    limit: u64,
+    size_counter: &Arc<AtomicU64>,
+    stop_flag: &Arc<AtomicBool>,
+) -> Result<Option<String>, String> {
     // Reads up to `limit` bytes from the start and up to `limit` from the end into one hasher.
     // When the head and tail would overlap (size <= 2*limit) the whole file is read in a single pass.
     const_assert!(PREHASHING_BUFFER_SIZE * 2 <= THREAD_BUFFER_SIZE as u64);
 
+    // Returning Ok(None) means "cancelled", matching hash_calculation.
     let mut file_handler = match File::open(&file_entry.path) {
         Ok(t) => t,
         Err(e) => {
@@ -240,20 +248,26 @@ pub(crate) fn hash_calculation_limit(buffer: &mut [u8], file_entry: &DuplicateEn
     if file_entry.size <= 2 * limit {
         // Head and tail would overlap - read the whole file in a single pass.
         #[expect(clippy::indexing_slicing)] // Safe: size <= 2 * limit <= buffer size
-        let n = match read_filling(&mut file_handler, &mut buffer[..file_entry.size as usize]) {
+        let n = match read_filling(&mut file_handler, &mut buffer[..file_entry.size as usize], stop_flag) {
             Ok(t) => t,
             Err(e) => return Err(flc!("core_error_checking_hash_of_file", file = file_entry.path.to_string_lossy(), reason = e.to_string())),
         };
+        if check_if_stop_received(stop_flag) {
+            return Ok(None);
+        }
         #[expect(clippy::indexing_slicing)] // Safe: n <= size <= buffer size
         hasher.update(&buffer[..n]);
         size_counter.fetch_add(n as u64, Ordering::Relaxed);
     } else {
         // Read first `limit` bytes from the start of the file
         #[expect(clippy::indexing_slicing)] // Safe: limit <= PREHASHING_BUFFER_SIZE <= buffer size / 2
-        let n = match read_filling(&mut file_handler, &mut buffer[..limit as usize]) {
+        let n = match read_filling(&mut file_handler, &mut buffer[..limit as usize], stop_flag) {
             Ok(t) => t,
             Err(e) => return Err(flc!("core_error_checking_hash_of_file", file = file_entry.path.to_string_lossy(), reason = e.to_string())),
         };
+        if check_if_stop_received(stop_flag) {
+            return Ok(None);
+        }
         #[expect(clippy::indexing_slicing)] // Safe: n <= limit <= buffer size / 2
         hasher.update(&buffer[..n]);
         size_counter.fetch_add(n as u64, Ordering::Relaxed);
@@ -264,25 +278,36 @@ pub(crate) fn hash_calculation_limit(buffer: &mut [u8], file_entry: &DuplicateEn
             return Err(flc!("core_error_checking_hash_of_file", file = file_entry.path.to_string_lossy(), reason = e.to_string()));
         }
         #[expect(clippy::indexing_slicing)] // Safe: limit * 2 <= THREAD_BUFFER_SIZE <= buffer size
-        let n2 = match read_filling(&mut file_handler, &mut buffer[limit as usize..limit as usize * 2]) {
+        let n2 = match read_filling(&mut file_handler, &mut buffer[limit as usize..limit as usize * 2], stop_flag) {
             Ok(t) => t,
             Err(e) => return Err(flc!("core_error_checking_hash_of_file", file = file_entry.path.to_string_lossy(), reason = e.to_string())),
         };
+        if check_if_stop_received(stop_flag) {
+            return Ok(None);
+        }
         #[expect(clippy::indexing_slicing)] // Safe: n2 <= limit, offset limit <= buffer size / 2
         hasher.update(&buffer[limit as usize..limit as usize + n2]);
         size_counter.fetch_add(n2 as u64, Ordering::Relaxed);
     }
 
-    Ok(hasher.finalize())
+    Ok(Some(hasher.finalize()))
 }
 
 // Repeatedly calls Read::read until `buf` is full or EOF is reached.
 // `Read::read` is allowed to return short reads, so a single call can
 // hash fewer bytes than expected and produce a different hash on the
 // next run for the same file. This wrapper guarantees a stable prehash.
-fn read_filling(reader: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
+//
+// The stop flag is checked between chunks: a network/stale mount can block
+// inside a single `read` for minutes, and without this the prehash phase
+// (where most bytes are touched) becomes uncancellable - the scan appears
+// frozen and the stop button does nothing.
+fn read_filling(reader: &mut impl Read, buf: &mut [u8], stop_flag: &Arc<AtomicBool>) -> std::io::Result<usize> {
     let mut total = 0;
     while total < buf.len() {
+        if check_if_stop_received(stop_flag) {
+            break;
+        }
         #[expect(clippy::indexing_slicing)] // Safe: total < buf.len()
         match reader.read(&mut buf[total..]) {
             Ok(0) => break,
@@ -426,8 +451,13 @@ mod tests2 {
         };
         let size_counter_1 = Arc::new(AtomicU64::new(0));
         let size_counter_2 = Arc::new(AtomicU64::new(0));
-        let r1 = hash_calculation_limit(&mut buf, &e, HashType::Blake3, 100, &size_counter_1).expect("hash_calculation failed");
-        let r2 = hash_calculation_limit(&mut buf, &e, HashType::Blake3, PREHASHING_BUFFER_SIZE, &size_counter_2).expect("hash_calculation failed");
+        let never_stop = Arc::new(AtomicBool::new(false));
+        let r1 = hash_calculation_limit(&mut buf, &e, HashType::Blake3, 100, &size_counter_1, &never_stop)
+            .expect("hash_calculation failed")
+            .expect("hash_calculation was cancelled");
+        let r2 = hash_calculation_limit(&mut buf, &e, HashType::Blake3, PREHASHING_BUFFER_SIZE, &size_counter_2, &never_stop)
+            .expect("hash_calculation failed")
+            .expect("hash_calculation was cancelled");
         assert_eq!(r1, r2);
 
         assert_eq!(11, size_counter_1.load(Ordering::Relaxed));
@@ -467,9 +497,14 @@ mod tests2 {
         };
         let counter_a = Arc::new(AtomicU64::new(0));
         let counter_b = Arc::new(AtomicU64::new(0));
+        let never_stop = Arc::new(AtomicBool::new(false));
 
-        let hash_a = hash_calculation_limit(&mut buf, &e_a, HashType::Blake3, PREHASHING_BUFFER_SIZE, &counter_a).expect("hash_a failed");
-        let hash_b = hash_calculation_limit(&mut buf, &e_b, HashType::Blake3, PREHASHING_BUFFER_SIZE, &counter_b).expect("hash_b failed");
+        let hash_a = hash_calculation_limit(&mut buf, &e_a, HashType::Blake3, PREHASHING_BUFFER_SIZE, &counter_a, &never_stop)
+            .expect("hash_a failed")
+            .expect("hash_a was cancelled");
+        let hash_b = hash_calculation_limit(&mut buf, &e_b, HashType::Blake3, PREHASHING_BUFFER_SIZE, &counter_b, &never_stop)
+            .expect("hash_b failed")
+            .expect("hash_b was cancelled");
 
         // Hashes must differ: the tail chunk covers the differing last byte.
         assert_ne!(hash_a, hash_b);
@@ -510,9 +545,14 @@ mod tests2 {
         };
         let counter_a = Arc::new(AtomicU64::new(0));
         let counter_b = Arc::new(AtomicU64::new(0));
+        let never_stop = Arc::new(AtomicBool::new(false));
 
-        let hash_a = hash_calculation_limit(&mut buf, &e_a, HashType::Blake3, PREHASHING_BUFFER_SIZE, &counter_a).expect("hash_a failed");
-        let hash_b = hash_calculation_limit(&mut buf, &e_b, HashType::Blake3, PREHASHING_BUFFER_SIZE, &counter_b).expect("hash_b failed");
+        let hash_a = hash_calculation_limit(&mut buf, &e_a, HashType::Blake3, PREHASHING_BUFFER_SIZE, &counter_a, &never_stop)
+            .expect("hash_a failed")
+            .expect("hash_a was cancelled");
+        let hash_b = hash_calculation_limit(&mut buf, &e_b, HashType::Blake3, PREHASHING_BUFFER_SIZE, &counter_b, &never_stop)
+            .expect("hash_b failed")
+            .expect("hash_b was cancelled");
 
         // The middle byte is covered because the whole file is read, so the hashes differ.
         assert_ne!(hash_a, hash_b);
@@ -531,6 +571,85 @@ mod tests2 {
         let e = DuplicateEntry { path: src, ..Default::default() };
         let r = hash_calculation(&mut buf, &e, HashType::Blake3, &Arc::default(), &Arc::default()).expect_err("hash_calculation succeeded");
         assert!(!r.is_empty());
+        Ok(())
+    }
+
+    // A stop request that arrives while prehashing must be observable from inside
+    // the per-file read loop: otherwise a scan blocked on a stale/network file
+    // never returns and the stop button appears dead.
+    #[test]
+    fn test_hash_calculation_limit_stops_when_requested() -> io::Result<()> {
+        let dir = tempfile::Builder::new().tempdir()?;
+        let mut buf = vec![0u8; 1 << 16];
+        let src = dir.path().join("a");
+        std::fs::write(&src, vec![0u8; 1 << 20])?;
+        let e = DuplicateEntry {
+            path: src,
+            size: 1 << 20,
+            ..Default::default()
+        };
+        let stop_flag = Arc::new(AtomicBool::new(true));
+        let r = hash_calculation_limit(&mut buf, &e, HashType::Blake3, PREHASHING_BUFFER_SIZE, &Arc::default(), &stop_flag).expect("hash_calculation_limit errored");
+        assert!(r.is_none(), "a pre-set stop flag must cancel the read instead of hashing the file");
+        Ok(())
+    }
+
+    // Deterministic proof of the actual fix: the read loop must notice a stop
+    // request *between* chunks instead of reading the whole buffer to the end.
+    // A real-world equivalent is a stale network mount where each `read` blocks;
+    // the old code had no stop check inside the loop, so the scan could never be
+    // cancelled. Here every chunk sleeps 20 ms, so reading the full buffer would
+    // take ~2 s while a cancelled read must return almost immediately.
+    struct SlowReader {
+        chunk: usize,
+        delay: std::time::Duration,
+    }
+
+    impl io::Read for SlowReader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            std::thread::sleep(self.delay);
+            let n = self.chunk.min(buf.len());
+            for b in buf.iter_mut().take(n) {
+                *b = 0;
+            }
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn test_read_filling_cancels_between_chunks() {
+        let mut reader = SlowReader {
+            chunk: 1024,
+            delay: std::time::Duration::from_millis(20),
+        };
+        let mut buf = vec![0u8; 100 * 1024]; // 100 chunks -> ~2 s if never cancelled
+        let stop_flag = Arc::new(AtomicBool::new(false));
+
+        let handle = Arc::clone(&stop_flag);
+        let canceller = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            handle.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+
+        let started = std::time::Instant::now();
+        let n = read_filling(&mut reader, &mut buf, &stop_flag).expect("read_filling failed");
+        let elapsed = started.elapsed();
+        canceller.join().unwrap();
+
+        assert!(
+            elapsed < std::time::Duration::from_millis(1500),
+            "cancel took {elapsed:?}, expected the loop to bail out between chunks"
+        );
+        assert!(n < buf.len(), "read_filling read all {n} bytes despite a stop request");
+    }
+
+    #[test]
+    fn test_read_filling_honours_stop_flag() -> io::Result<()> {
+        let stop_flag = Arc::new(AtomicBool::new(true));
+        let mut cursor = io::Cursor::new(vec![7u8; 4096]);
+        let mut buf = [0u8; 4096];
+        let n = read_filling(&mut cursor, &mut buf, &stop_flag)?;
+        assert_eq!(n, 0, "read_filling must not read anything once stop is requested");
         Ok(())
     }
 }
