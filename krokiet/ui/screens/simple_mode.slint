@@ -145,10 +145,12 @@ component SmallButton inherits Rectangle {
 component GhostButton inherits Rectangle {
     in property <string> label;
     in property <int> icon_kind; // 0 = none, 1 = refresh, 2 = home
+    in property <bool> interactive: true;
     callback clicked();
     height: 34px;
+    opacity: root.interactive ? 1.0 : 0.45;
     border-radius: ColorPalette.radius_control;
-    background: ghost_touch.has-hover ? ColorPalette.bg_surface_hover : transparent;
+    background: ghost_touch.has-hover && root.interactive ? ColorPalette.bg_surface_hover : transparent;
     border-width: 1px;
     border-color: ColorPalette.border_subtle;
     animate background { duration: 120ms; easing: ease; }
@@ -177,6 +179,7 @@ component GhostButton inherits Rectangle {
         }
     }
     ghost_touch := TouchArea {
+        enabled: root.interactive;
         clicked => { root.clicked(); }
     }
 }
@@ -427,6 +430,8 @@ export component SimpleMode inherits Rectangle {
     // The scan is being cancelled: the stop button flips to "stopping" so the
     // click has visible effect even when the worker is stuck in blocking I/O.
     in property <bool> stop_requested;
+    // A file action (move to trash) is running on the result page.
+    in property <bool> processing;
     in property <ProgressToSend> progress_datas;
     in property <length> main_window_width;
     in property <length> main_window_height;
@@ -852,11 +857,13 @@ export component SimpleMode inherits Rectangle {
                         GhostButton {
                             label: Translations.simple_back_home_text;
                             icon_kind: 2;
+                            interactive: !root.processing;
                             clicked => { GuiState.simple_scan_finished = false; }
                         }
                         GhostButton {
                             label: Translations.simple_rescan_text;
                             icon_kind: 1;
+                            interactive: !root.processing;
                             clicked => { Callabler.simple_scan_started(); }
                         }
                     }
@@ -1055,7 +1062,89 @@ export component SimpleMode inherits Rectangle {
                     sort_available: true;
                 }
 
-                HorizontalLayout {
+                // Move-to-trash in progress: deleting is a single-step stage, so
+                // all_progress is -1 and current_progress carries the bar.
+                if root.processing: Rectangle {
+                    border-radius: ColorPalette.radius_control;
+                    border-width: 1px;
+                    border-color: ColorPalette.accent_primary.with-alpha(0.35);
+                    background: ColorPalette.bg_surface_raised;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+                            IconTrash {
+                                width: 16px;
+                                height: 16px;
+                                color: ColorPalette.accent_primary;
+                            }
+                            Text {
+                                text: root.progress_datas.step_name;
+                                color: ColorPalette.text_primary;
+                                font-size: FontSizes.caption;
+                                font-weight: FontSizes.bold_weight;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1.0;
+                            }
+                            Text {
+                                text: root.progress_datas.current_progress >= 0 ? root.progress_datas.current_progress + "%" : "";
+                                color: ColorPalette.text_secondary;
+                                font-size: FontSizes.caption;
+                                font-weight: FontSizes.bold_weight;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                width: root.stop_requested ? 168px : 104px;
+                                height: 34px;
+                                border-radius: ColorPalette.radius_control;
+                                background: root.stop_requested ? ColorPalette.bg_surface_muted : (trash_stop_touch.has-hover ? ColorPalette.status_danger.with-alpha(0.24) : ColorPalette.status_danger.with-alpha(0.14));
+                                border-width: 1px;
+                                border-color: root.stop_requested ? ColorPalette.border_subtle : ColorPalette.status_danger.with-alpha(0.45);
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: center;
+                                    cross-axis-alignment: center;
+                                    IconStop {
+                                        width: 14px;
+                                        height: 14px;
+                                        color: root.stop_requested ? ColorPalette.text_muted : ColorPalette.status_danger;
+                                    }
+                                    Text {
+                                        text: root.stop_requested ? Translations.compare_cancelling_text : Translations.simple_stop_text;
+                                        color: root.stop_requested ? ColorPalette.text_muted : ColorPalette.status_danger;
+                                        font-size: FontSizes.caption;
+                                        font-weight: FontSizes.bold_weight;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                                // Shares the global stop flag that process_items polls per item.
+                                trash_stop_touch := TouchArea {
+                                    enabled: !root.stop_requested;
+                                    clicked => { Callabler.simple_scan_stopping(); }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: ColorPalette.text_muted.with-alpha(0.25);
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * min(1.0, max(0, root.progress_datas.current_progress) / 100.0);
+                                height: parent.height;
+                                border-radius: 3px;
+                                background: ColorPalette.accent_gradient;
+                                animate width { duration: 200ms; easing: ease-out; }
+                            }
+                        }
+                    }
+                }
+
+                if !root.processing: HorizontalLayout {
                     spacing: 10px;
                     alignment: end;
                     cross-axis-alignment: center;
